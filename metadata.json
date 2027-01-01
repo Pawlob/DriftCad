@@ -1,0 +1,8 @@
+{
+  "name": "Remix DraftGrid",
+  "description": "Architectural pre-design 2D vector CAD workspace for site analysis, bubble diagrams, zoning, schematic layouts, and manual map scale calibration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

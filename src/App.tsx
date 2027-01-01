@@ -1,0 +1,1096 @@
+import { AlertCircle, PanelRight, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CalibrationModal } from './components/CalibrationModal';
+import {
+  CanvasWorkspace,
+  type CanvasWorkspaceHandle,
+} from './components/CanvasWorkspace';
+import { HomePage } from './components/HomePage';
+import { LeftToolDock } from './components/LeftToolDock';
+import { LevelMetricsBar } from './components/LevelMetricsBar';
+import { LocalFolderModal } from './components/LocalFolderModal';
+import { NewProjectModal } from './components/NewProjectModal';
+import { PresentationModal } from './components/PresentationModal';
+import { ProgramMetricsDrawer } from './components/ProgramMetricsDrawer';
+import { RightInspector } from './components/RightInspector';
+import { SetbackModal } from './components/SetbackModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { StatusBar } from './components/StatusBar';
+import { ThreeMassingPreview } from './components/ThreeMassingPreview';
+import { TopToolbar } from './components/TopToolbar';
+import type { ProjectTemplateId } from './data/projectTemplates';
+import { useCadStore } from './store/useCadStore';
+import {
+  getCadFileExtension,
+  importCadVectorFile,
+  isCadVectorFile,
+} from './utils/cadVectorImport';
+import { sanitizeSlug, triggerTextDownload } from './utils/exportTypes';
+import {
+  buildProjectRecord,
+  createBundleBackup,
+  createEmptyDbIndex,
+  deleteProjectFromFolder,
+  generateProjectId,
+  idbDeleteProject,
+  idbGetAllProjects,
+  idbGetProject,
+  idbListProjects,
+  idbPutProject,
+  isFileSystemAccessSupported,
+  loadSavedDirHandle,
+  makeProjectFileName,
+  parseBundleBackup,
+  pickLocalFolder,
+  queryFolderPermission,
+  readFolderCatalog,
+  readProjectFromFolder,
+  requestFolderPermission,
+  saveDirHandle,
+  upsertDbIndexRecord,
+  writeProjectToFolder,
+  type FsDirectoryHandleLike,
+  type LocalDbIndex,
+  type LocalFolderBackend,
+  type LocalFolderPermissionState,
+  type LocalProjectRecord,
+} from './utils/localFolderDb';
+import {
+  parseProjectFile,
+  saveProjectToLocalStorage,
+  serializeProjectFile,
+} from './utils/projectStorage';
+import {
+  deleteRecentProject,
+  duplicateRecentProject,
+  getRecentProjectSnapshot,
+  listRecentProjects,
+  renameRecentProject,
+  saveRecentProject,
+  type RecentProjectEntry,
+} from './utils/recentProjects';
+
+export default function App() {
+  const canvasRef = useRef<CanvasWorkspaceHandle>(null);
+  const [appScreen, setAppScreen] = useState<'home' | 'workspace'>('home');
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(() =>
+    listRecentProjects()
+  );
+  const [polygonVertexCount, setPolygonVertexCount] = useState(0);
+  const [connectorSourceLabel, setConnectorSourceLabel] = useState<string | null>(
+    null
+  );
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<{
+    kind: 'error' | 'info';
+    text: string;
+  } | null>(null);
+
+  // Local Folder Database state
+  const fsSupported = isFileSystemAccessSupported();
+  const dirHandleRef = useRef<FsDirectoryHandleLike | null>(null);
+  const dbIndexRef = useRef<LocalDbIndex>(createEmptyDbIndex());
+  const [dbBackend, setDbBackend] = useState<LocalFolderBackend>('browser');
+  const [dbFolderName, setDbFolderName] = useState<string | null>(null);
+  const [dbPermission, setDbPermission] =
+    useState<LocalFolderPermissionState>(fsSupported ? 'prompt' : 'unsupported');
+  const [dbRecords, setDbRecords] = useState<LocalProjectRecord[]>([]);
+  const [dbBusy, setDbBusy] = useState(false);
+  const [dbNotice, setDbNotice] = useState<{
+    kind: 'info' | 'error';
+    text: string;
+  } | null>(null);
+
+  const importBaseMap = useCadStore((s) => s.importBaseMap);
+  const activeMode = useCadStore((s) => s.activeMode);
+  const activeTool = useCadStore((s) => s.activeTool);
+  const activeLevelId = useCadStore((s) => s.activeLevelId);
+  const activeProjectId = useCadStore((s) => s.activeProjectId);
+  const setActiveProjectId = useCadStore((s) => s.setActiveProjectId);
+  const pixelsPerMeter = useCadStore((s) => s.pixelsPerMeter);
+  const projectTitle = useCadStore((s) => s.projectTitle);
+  const levels = useCadStore((s) => s.levels);
+  const structuralGrid = useCadStore((s) => s.structuralGrid);
+  const layers = useCadStore((s) => s.layers);
+  const baseMap = useCadStore((s) => s.baseMap);
+  const entities = useCadStore((s) => s.entities);
+  const workspaceView = useCadStore((s) => s.workspaceView);
+  const theme = useCadStore((s) => s.theme);
+  const toggleTheme = useCadStore((s) => s.toggleTheme);
+  const setSaveStatus = useCadStore((s) => s.setSaveStatus);
+  const setProjectTitle = useCadStore((s) => s.setProjectTitle);
+  const setActiveMode = useCadStore((s) => s.setActiveMode);
+  const setActiveTool = useCadStore((s) => s.setActiveTool);
+  const setNewProjectModalOpen = useCadStore((s) => s.setNewProjectModalOpen);
+  const setLocalDbModalOpen = useCadStore((s) => s.setLocalDbModalOpen);
+  const loadProjectData = useCadStore((s) => s.loadProjectData);
+  const loadTemplate = useCadStore((s) => s.loadTemplate);
+
+  const buildCurrentSnapshot = useCallback(
+    () =>
+      serializeProjectFile({
+        projectTitle,
+        pixelsPerMeter,
+        levels,
+        activeLevelId,
+        structuralGrid,
+        layers,
+        baseMap,
+        entities,
+      }),
+    [
+      projectTitle,
+      pixelsPerMeter,
+      levels,
+      activeLevelId,
+      structuralGrid,
+      layers,
+      baseMap,
+      entities,
+    ]
+  );
+
+  const showToast = useCallback((kind: 'error' | 'info', text: string) => {
+    setToastMessage({ kind, text });
+  }, []);
+
+  // Auto-dismiss transient toast notifications
+  useEffect(() => {
+    if (!toastMessage) return;
+    const timer = window.setTimeout(() => setToastMessage(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastMessage]);
+
+  // Sync Tailwind v4 class-based dark mode on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  // Restore saved local folder handle or browser IndexedDB catalog on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const savedHandle = await loadSavedDirHandle();
+      if (cancelled) return;
+      if (savedHandle) {
+        dirHandleRef.current = savedHandle;
+        setDbBackend('filesystem');
+        setDbFolderName(savedHandle.name);
+        const perm = await queryFolderPermission(savedHandle);
+        if (cancelled) return;
+        setDbPermission(perm);
+        if (perm === 'granted') {
+          try {
+            const { index, records } = await readFolderCatalog(savedHandle);
+            if (!cancelled) {
+              dbIndexRef.current = index;
+              setDbRecords(records);
+            }
+            return;
+          } catch {
+            // Fall through to IndexedDB list
+          }
+        }
+      }
+      const list = await idbListProjects();
+      if (!cancelled) {
+        dbIndexRef.current = {
+          ...createEmptyDbIndex(),
+          projects: list,
+        };
+        setDbRecords(list);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Helper to persist a snapshot into IndexedDB + linked folder (if connected & granted)
+  const persistSnapshotToDatabase = useCallback(
+    async (
+      id: string,
+      snapshot: ReturnType<typeof serializeProjectFile>,
+      preferredFileName?: string
+    ): Promise<LocalProjectRecord> => {
+      const existing = dbIndexRef.current.projects.find((p) => p.id === id);
+      const fileName =
+        preferredFileName ||
+        existing?.fileName ||
+        makeProjectFileName(snapshot.projectTitle, id);
+      const record = buildProjectRecord(id, fileName, snapshot);
+
+      // Always mirror into browser IndexedDB for offline resilience
+      await idbPutProject(record, snapshot);
+
+      // Write directly into the linked local folder when permission is active
+      if (dirHandleRef.current && dbBackend === 'filesystem' && dbPermission === 'granted') {
+        try {
+          const nextIndex = await writeProjectToFolder(
+            dirHandleRef.current,
+            record,
+            snapshot,
+            dbIndexRef.current
+          );
+          dbIndexRef.current = nextIndex;
+          setDbRecords(nextIndex.projects);
+          return record;
+        } catch {
+          // Keep IndexedDB mirror up to date even if folder access changed
+        }
+      }
+
+      const nextIndex = upsertDbIndexRecord(dbIndexRef.current, record);
+      dbIndexRef.current = nextIndex;
+      setDbRecords(nextIndex.projects);
+      return record;
+    },
+    [dbBackend, dbPermission]
+  );
+
+  // Global '?' shortcut works in both 2D Canvas and 3D Preview views
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        const st = useCadStore.getState();
+        st.setShortcutsModalOpen(!st.shortcutsModalOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Debounced auto-save to localStorage + IndexedDB + linked local folder on disk
+  const hasMountedRef = useRef(false);
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    setSaveStatus('saving');
+    const timer = window.setTimeout(async () => {
+      const snapshot = buildCurrentSnapshot();
+      const result = saveProjectToLocalStorage(snapshot);
+      if (snapshot.entities.length > 0 || snapshot.baseMap) {
+        setRecentProjects(saveRecentProject(activeProjectId, snapshot));
+      }
+      try {
+        await persistSnapshotToDatabase(activeProjectId, snapshot);
+      } catch {
+        // Ignore background folder write hiccups; localStorage stays intact
+      }
+      if (result.ok) {
+        setSaveStatus('saved', snapshot.savedAt);
+      } else {
+        setSaveStatus('error');
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeProjectId,
+    buildCurrentSnapshot,
+    persistSnapshotToDatabase,
+    setSaveStatus,
+  ]);
+
+  const handleImportImageFile = useCallback(
+    (file: File, options?: { activateCalibrate?: boolean }) => {
+      if (isCadVectorFile(file)) {
+        const ext = getCadFileExtension(file.name)?.toUpperCase() ?? 'CAD';
+        showToast('info', `Importing ${ext} vector file "${file.name}"…`);
+        importCadVectorFile(file)
+          .then((result) => {
+            importBaseMap({
+              src: result.src,
+              fileName: result.fileName,
+              naturalWidth: result.naturalWidth,
+              naturalHeight: result.naturalHeight,
+              pixelsPerMeter: result.pixelsPerMeter,
+              isCalibrated: result.isCalibrated,
+              sourceFormat: result.sourceFormat,
+              unitLabel: result.unitLabel,
+              entityCount: result.entityCount,
+              layerCount: result.layerCount,
+            });
+            if (options?.activateCalibrate) {
+              setActiveMode('site-analysis');
+              setActiveTool('calibrate');
+            }
+            const unitNote = result.isCalibrated
+              ? `scaled from ${result.unitLabel}`
+              : 'unitless — calibrate scale if needed';
+            const warnNote =
+              result.warnings.length > 0 ? ` · ${result.warnings[0]}` : '';
+            showToast(
+              'info',
+              `Imported ${result.fileName} (${result.entityCount.toLocaleString()} entities, ${result.layerCount} layers, ${unitNote})${warnNote}`
+            );
+            requestAnimationFrame(() => {
+              canvasRef.current?.fitToScreen();
+            });
+          })
+          .catch((err) => {
+            const msg =
+              err instanceof Error ? err.message : 'Unable to parse CAD file.';
+            showToast('error', msg);
+          });
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const src = String(reader.result);
+        const img = new Image();
+        img.onload = () => {
+          importBaseMap({
+            src,
+            fileName: file.name,
+            naturalWidth: img.naturalWidth || 1200,
+            naturalHeight: img.naturalHeight || 800,
+            sourceFormat: 'image',
+          });
+          if (options?.activateCalibrate) {
+            setActiveMode('site-analysis');
+            setActiveTool('calibrate');
+            showToast('info', 'Scale Calibration active — click two known points on your site map.');
+          }
+          requestAnimationFrame(() => {
+            canvasRef.current?.fitToScreen();
+          });
+        };
+        img.onerror = () => {
+          showToast('error', `Could not load "${file.name}" as a basemap image.`);
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    },
+    [importBaseMap, setActiveMode, setActiveTool, showToast]
+  );
+
+  const handleSaveProjectFile = useCallback(() => {
+    const snapshot = serializeProjectFile({
+      projectTitle,
+      pixelsPerMeter,
+      levels,
+      activeLevelId,
+      structuralGrid,
+      layers,
+      baseMap,
+      entities,
+    });
+    const fileName = `${sanitizeSlug(projectTitle)}.archflow`;
+    triggerTextDownload(
+      JSON.stringify(snapshot, null, 2),
+      fileName,
+      'application/json;charset=utf-8'
+    );
+    setSaveStatus('saved', snapshot.savedAt);
+    showToast('info', `Saved ${fileName}`);
+  }, [
+    projectTitle,
+    pixelsPerMeter,
+    levels,
+    activeLevelId,
+    structuralGrid,
+    layers,
+    baseMap,
+    entities,
+    setSaveStatus,
+    showToast,
+  ]);
+
+  const handleOpenProjectFile = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseProjectFile(String(reader.result ?? ''));
+        if (!parsed.ok) {
+          showToast('error', `Could not open project file: ${parsed.error}`);
+          return;
+        }
+        loadProjectData(parsed.data);
+        const nextId = useCadStore.getState().activeProjectId;
+        setRecentProjects(saveRecentProject(nextId, parsed.data));
+        setSaveStatus('saved', parsed.data.savedAt);
+        setAppScreen('workspace');
+        requestAnimationFrame(() => {
+          canvasRef.current?.fitToScreen();
+        });
+        showToast('info', `Opened "${parsed.data.projectTitle}"`);
+      };
+      reader.onerror = () => {
+        showToast('error', 'Failed to read the selected project file.');
+      };
+      reader.readAsText(file);
+    },
+    [loadProjectData, setSaveStatus, showToast]
+  );
+
+  // Immediately flush auto-save and return to the Home / Projects dashboard
+  const handleGoHome = useCallback(async () => {
+    const snapshot = buildCurrentSnapshot();
+    saveProjectToLocalStorage(snapshot);
+    if (snapshot.entities.length > 0 || snapshot.baseMap) {
+      setRecentProjects(saveRecentProject(activeProjectId, snapshot));
+    } else {
+      setRecentProjects(listRecentProjects());
+    }
+    try {
+      await persistSnapshotToDatabase(activeProjectId, snapshot);
+    } catch {
+      // Ignore background folder write hiccups
+    }
+    setSaveStatus('saved', snapshot.savedAt);
+    setAppScreen('home');
+  }, [activeProjectId, buildCurrentSnapshot, persistSnapshotToDatabase, setSaveStatus]);
+
+  const handleHomeStartFromSiteMap = useCallback(
+    (file: File) => {
+      loadTemplate('blank-canvas');
+      const stem = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+      if (stem) {
+        setProjectTitle(stem);
+      }
+      setActiveMode('site-analysis');
+      setAppScreen('workspace');
+      // Defer import slightly so CanvasWorkspace mounts and fits cleanly
+      requestAnimationFrame(() => {
+        handleImportImageFile(file, { activateCalibrate: true });
+      });
+    },
+    [handleImportImageFile, loadTemplate, setActiveMode, setProjectTitle]
+  );
+
+  const handleHomeStartBlank = useCallback(() => {
+    loadTemplate('blank-canvas');
+    setAppScreen('workspace');
+    requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+  }, [loadTemplate]);
+
+  const handleHomeOpenTemplate = useCallback(
+    (templateId: ProjectTemplateId) => {
+      loadTemplate(templateId);
+      const st = useCadStore.getState();
+      const snapshot = serializeProjectFile({
+        projectTitle: st.projectTitle,
+        pixelsPerMeter: st.pixelsPerMeter,
+        levels: st.levels,
+        activeLevelId: st.activeLevelId,
+        structuralGrid: st.structuralGrid,
+        layers: st.layers,
+        baseMap: st.baseMap,
+        entities: st.entities,
+      });
+      if (snapshot.entities.length > 0 || snapshot.baseMap) {
+        setRecentProjects(saveRecentProject(st.activeProjectId, snapshot));
+      }
+      setAppScreen('workspace');
+      requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+    },
+    [loadTemplate]
+  );
+
+  const handleHomeOpenRecentProject = useCallback(
+    async (entry: RecentProjectEntry) => {
+      let snapshot = entry.snapshot ?? getRecentProjectSnapshot(entry.id);
+      if (!snapshot) {
+        const stored = await idbGetProject(entry.id);
+        snapshot = stored?.snapshot ?? null;
+      }
+      if (!snapshot) {
+        showToast('error', `Could not load "${entry.projectTitle}".`);
+        return;
+      }
+      loadProjectData(snapshot, entry.id);
+      saveProjectToLocalStorage(snapshot);
+      setAppScreen('workspace');
+      requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+      showToast('info', `Opened "${snapshot.projectTitle}"`);
+    },
+    [loadProjectData, showToast]
+  );
+
+  const handleHomeRenameRecentProject = useCallback(
+    (id: string, title: string) => {
+      setRecentProjects(renameRecentProject(id, title));
+      if (id === activeProjectId) {
+        setProjectTitle(title);
+      }
+    },
+    [activeProjectId, setProjectTitle]
+  );
+
+  const handleHomeDuplicateRecentProject = useCallback(
+    (id: string) => {
+      const { list } = duplicateRecentProject(id);
+      setRecentProjects(list);
+    },
+    []
+  );
+
+  const handleHomeExportRecentProject = useCallback(
+    async (entry: RecentProjectEntry) => {
+      let snapshot = entry.snapshot ?? getRecentProjectSnapshot(entry.id);
+      if (!snapshot) {
+        const stored = await idbGetProject(entry.id);
+        snapshot = stored?.snapshot ?? null;
+      }
+      if (!snapshot) {
+        showToast('error', `Could not export "${entry.projectTitle}".`);
+        return;
+      }
+      triggerTextDownload(
+        JSON.stringify(snapshot, null, 2),
+        `${sanitizeSlug(entry.projectTitle)}.json`,
+        'application/json;charset=utf-8'
+      );
+      showToast('info', `Exported ${sanitizeSlug(entry.projectTitle)}.json`);
+    },
+    [showToast]
+  );
+
+  const handleHomeDeleteRecentProject = useCallback(async (id: string) => {
+    setRecentProjects(deleteRecentProject(id));
+    try {
+      await idbDeleteProject(id);
+    } catch {
+      // Ignore IndexedDB cleanup errors
+    }
+  }, []);
+
+  const handleChooseLocalFolder = useCallback(async () => {
+    setDbNotice(null);
+    setDbBusy(true);
+    try {
+      const picked = await pickLocalFolder();
+      if (!picked.ok) {
+        if (!picked.cancelled) {
+          setDbNotice({ kind: 'error', text: picked.reason });
+        }
+        return;
+      }
+      const handle = picked.handle;
+      dirHandleRef.current = handle;
+      await saveDirHandle(handle);
+      setDbBackend('filesystem');
+      setDbFolderName(handle.name);
+      setDbPermission('granted');
+
+      const { index, records } = await readFolderCatalog(handle);
+      dbIndexRef.current = index;
+      setDbRecords(records);
+
+      // Save the active project right into the newly linked folder
+      const snapshot = buildCurrentSnapshot();
+      const existing = index.projects.find((p) => p.id === activeProjectId);
+      const record = buildProjectRecord(
+        activeProjectId,
+        existing?.fileName || makeProjectFileName(snapshot.projectTitle, activeProjectId),
+        snapshot
+      );
+      await idbPutProject(record, snapshot);
+      const nextIndex = await writeProjectToFolder(handle, record, snapshot, index);
+      dbIndexRef.current = nextIndex;
+      setDbRecords(nextIndex.projects);
+      setSaveStatus('saved', snapshot.savedAt);
+      setDbNotice({
+        kind: 'info',
+        text: `Linked "${handle.name}" — auto-saving projects to projects/*.archflow.`,
+      });
+    } catch (err) {
+      setDbNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Could not link folder.',
+      });
+    } finally {
+      setDbBusy(false);
+    }
+  }, [activeProjectId, buildCurrentSnapshot, setSaveStatus]);
+
+  const handleReconnectFolder = useCallback(async () => {
+    if (!dirHandleRef.current) return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const perm = await requestFolderPermission(dirHandleRef.current);
+      setDbPermission(perm);
+      if (perm === 'granted') {
+        const { index, records } = await readFolderCatalog(dirHandleRef.current);
+        dbIndexRef.current = index;
+        setDbRecords(records);
+        setDbNotice({ kind: 'info', text: `Reconnected to "${dirHandleRef.current.name}".` });
+      } else {
+        setDbNotice({ kind: 'error', text: 'Folder write permission was denied.' });
+      }
+    } finally {
+      setDbBusy(false);
+    }
+  }, []);
+
+  const handleSyncFolder = useCallback(async () => {
+    if (!dirHandleRef.current || dbPermission !== 'granted') return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const { index, records } = await readFolderCatalog(dirHandleRef.current);
+      dbIndexRef.current = index;
+      setDbRecords(records);
+      setDbNotice({
+        kind: 'info',
+        text: `Synced ${records.length} ${records.length === 1 ? 'project' : 'projects'} from "${dirHandleRef.current.name}".`,
+      });
+    } catch (err) {
+      setDbNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Failed to sync folder.',
+      });
+    } finally {
+      setDbBusy(false);
+    }
+  }, [dbPermission]);
+
+  const handleUnlinkFolder = useCallback(async () => {
+    dirHandleRef.current = null;
+    await saveDirHandle(null);
+    setDbBackend('browser');
+    setDbFolderName(null);
+    setDbPermission(fsSupported ? 'prompt' : 'unsupported');
+    const list = await idbListProjects();
+    dbIndexRef.current = { ...createEmptyDbIndex(), projects: list };
+    setDbRecords(list);
+    setDbNotice({ kind: 'info', text: 'Unlinked local folder. Switched back to Browser Local Storage.' });
+  }, [fsSupported]);
+
+  const handleDbSaveCurrent = useCallback(async () => {
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const snapshot = buildCurrentSnapshot();
+      saveProjectToLocalStorage(snapshot);
+      const record = await persistSnapshotToDatabase(activeProjectId, snapshot);
+      setSaveStatus('saved', snapshot.savedAt);
+      setDbNotice({ kind: 'info', text: `Saved ${record.fileName}.` });
+    } catch (err) {
+      setDbNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Could not save project.',
+      });
+    } finally {
+      setDbBusy(false);
+    }
+  }, [activeProjectId, buildCurrentSnapshot, persistSnapshotToDatabase, setSaveStatus]);
+
+  const handleDbSaveAsNew = useCallback(async () => {
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const snapshot = buildCurrentSnapshot();
+      const newId = generateProjectId(snapshot.projectTitle);
+      setActiveProjectId(newId);
+      const record = await persistSnapshotToDatabase(
+        newId,
+        snapshot,
+        makeProjectFileName(snapshot.projectTitle, newId)
+      );
+      setSaveStatus('saved', snapshot.savedAt);
+      setDbNotice({ kind: 'info', text: `Saved new copy: ${record.fileName}.` });
+    } catch (err) {
+      setDbNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Could not save project copy.',
+      });
+    } finally {
+      setDbBusy(false);
+    }
+  }, [buildCurrentSnapshot, persistSnapshotToDatabase, setActiveProjectId, setSaveStatus]);
+
+  const resolveSnapshotForRecord = useCallback(
+    async (record: LocalProjectRecord) => {
+      if (dirHandleRef.current && dbBackend === 'filesystem' && dbPermission === 'granted') {
+        const res = await readProjectFromFolder(dirHandleRef.current, record.fileName);
+        if (res.ok) return res;
+      }
+      const stored = await idbGetProject(record.id);
+      if (stored) return { ok: true as const, snapshot: stored.snapshot };
+      return { ok: false as const, error: `Could not locate ${record.fileName}.` };
+    },
+    [dbBackend, dbPermission]
+  );
+
+  const handleDbOpenRecord = useCallback(
+    async (record: LocalProjectRecord) => {
+      setDbBusy(true);
+      setDbNotice(null);
+      try {
+        const res = await resolveSnapshotForRecord(record);
+        if (!res.ok) {
+          setDbNotice({ kind: 'error', text: res.error });
+          return;
+        }
+        loadProjectData(res.snapshot, record.id);
+        saveProjectToLocalStorage(res.snapshot);
+        setRecentProjects(saveRecentProject(record.id, res.snapshot));
+        setAppScreen('workspace');
+        requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+        showToast('info', `Opened "${res.snapshot.projectTitle}"`);
+      } finally {
+        setDbBusy(false);
+      }
+    },
+    [loadProjectData, resolveSnapshotForRecord, showToast]
+  );
+
+  const handleDbDuplicateRecord = useCallback(
+    async (record: LocalProjectRecord) => {
+      setDbBusy(true);
+      setDbNotice(null);
+      try {
+        const res = await resolveSnapshotForRecord(record);
+        if (!res.ok) {
+          setDbNotice({ kind: 'error', text: res.error });
+          return;
+        }
+        const copyTitle = `${res.snapshot.projectTitle} (Copy)`;
+        const copyId = generateProjectId(copyTitle);
+        const copySnapshot = {
+          ...res.snapshot,
+          projectTitle: copyTitle,
+          savedAt: new Date().toISOString(),
+        };
+        await persistSnapshotToDatabase(
+          copyId,
+          copySnapshot,
+          makeProjectFileName(copyTitle, copyId)
+        );
+        setDbNotice({ kind: 'info', text: `Duplicated "${copyTitle}".` });
+      } finally {
+        setDbBusy(false);
+      }
+    },
+    [persistSnapshotToDatabase, resolveSnapshotForRecord]
+  );
+
+  const handleDbDeleteRecord = useCallback(
+    async (record: LocalProjectRecord) => {
+      setDbBusy(true);
+      setDbNotice(null);
+      try {
+        await idbDeleteProject(record.id);
+        if (dirHandleRef.current && dbBackend === 'filesystem' && dbPermission === 'granted') {
+          const nextIndex = await deleteProjectFromFolder(
+            dirHandleRef.current,
+            record,
+            dbIndexRef.current
+          );
+          dbIndexRef.current = nextIndex;
+          setDbRecords(nextIndex.projects);
+        } else {
+          const projects = dbIndexRef.current.projects.filter((p) => p.id !== record.id);
+          dbIndexRef.current = { ...dbIndexRef.current, projects };
+          setDbRecords(projects);
+        }
+        setDbNotice({ kind: 'info', text: `Removed "${record.projectTitle}".` });
+      } finally {
+        setDbBusy(false);
+      }
+    },
+    [dbBackend, dbPermission]
+  );
+
+  const handleDbDownloadRecord = useCallback(
+    async (record: LocalProjectRecord) => {
+      const res = await resolveSnapshotForRecord(record);
+      if (!res.ok) {
+        setDbNotice({ kind: 'error', text: res.error });
+        return;
+      }
+      triggerTextDownload(
+        JSON.stringify(res.snapshot, null, 2),
+        record.fileName,
+        'application/json;charset=utf-8'
+      );
+      showToast('info', `Downloaded ${record.fileName}`);
+    },
+    [resolveSnapshotForRecord, showToast]
+  );
+
+  const handleImportFolderFiles = useCallback(
+    async (files: FileList) => {
+      setDbBusy(true);
+      setDbNotice(null);
+      let imported = 0;
+      try {
+        for (const file of Array.from(files)) {
+          if (!file.name.endsWith('.archflow') && !file.name.endsWith('.json')) continue;
+          if (file.name === 'index.json') continue;
+          try {
+            const text = await file.text();
+            const parsed = parseProjectFile(text);
+            if (!parsed.ok) continue;
+            const id = generateProjectId(parsed.data.projectTitle);
+            await persistSnapshotToDatabase(id, parsed.data, file.name);
+            imported++;
+          } catch {
+            // Skip invalid files
+          }
+        }
+        setDbNotice({
+          kind: imported > 0 ? 'info' : 'error',
+          text:
+            imported > 0
+              ? `Imported ${imported} project ${imported === 1 ? 'file' : 'files'} into local database.`
+              : 'No valid .archflow or .json project files found in that folder.',
+        });
+      } finally {
+        setDbBusy(false);
+      }
+    },
+    [persistSnapshotToDatabase]
+  );
+
+  const handleExportBackup = useCallback(async () => {
+    setDbBusy(true);
+    try {
+      const entries: Array<{
+        record: LocalProjectRecord;
+        snapshot: ReturnType<typeof serializeProjectFile>;
+      }> = [];
+      for (const rec of dbRecords) {
+        const res = await resolveSnapshotForRecord(rec);
+        if (res.ok) entries.push({ record: rec, snapshot: res.snapshot });
+      }
+      if (entries.length === 0) {
+        const allStored = await idbGetAllProjects();
+        for (const s of allStored) entries.push({ record: s.record, snapshot: s.snapshot });
+      }
+      const backup = createBundleBackup(entries);
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerTextDownload(
+        JSON.stringify(backup, null, 2),
+        `draftgrid-backup-${stamp}.json`,
+        'application/json;charset=utf-8'
+      );
+      setDbNotice({
+        kind: 'info',
+        text: `Exported backup with ${entries.length} ${entries.length === 1 ? 'project' : 'projects'}.`,
+      });
+    } finally {
+      setDbBusy(false);
+    }
+  }, [dbRecords, resolveSnapshotForRecord]);
+
+  const handleImportBackup = useCallback(
+    async (file: File) => {
+      setDbBusy(true);
+      setDbNotice(null);
+      try {
+        const parsed = parseBundleBackup(await file.text());
+        if (!parsed.ok) {
+          setDbNotice({ kind: 'error', text: parsed.error });
+          return;
+        }
+        for (const entry of parsed.entries) {
+          await persistSnapshotToDatabase(
+            entry.record.id,
+            entry.snapshot,
+            entry.record.fileName
+          );
+        }
+        setDbNotice({
+          kind: 'info',
+          text: `Restored ${parsed.entries.length} ${parsed.entries.length === 1 ? 'project' : 'projects'} from backup.`,
+        });
+      } finally {
+        setDbBusy(false);
+      }
+    },
+    [persistSnapshotToDatabase]
+  );
+
+  return (
+    <>
+      {appScreen === 'home' ? (
+        <HomePage
+          recentProjects={recentProjects}
+          activeProjectTitle={projectTitle}
+          activeEntityCount={entities.length}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onResumeWorkspace={() => {
+            setAppScreen('workspace');
+            requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+          }}
+          onStartFromSiteMap={handleHomeStartFromSiteMap}
+          onStartBlank={handleHomeStartBlank}
+          onOpenProjectFile={handleOpenProjectFile}
+          onOpenRecentProject={handleHomeOpenRecentProject}
+          onRenameRecentProject={handleHomeRenameRecentProject}
+          onDuplicateRecentProject={handleHomeDuplicateRecentProject}
+          onExportRecentProject={handleHomeExportRecentProject}
+          onDeleteRecentProject={handleHomeDeleteRecentProject}
+          onOpenTemplate={handleHomeOpenTemplate}
+          onOpenAllTemplates={() => setNewProjectModalOpen(true)}
+          onOpenLocalFolderDb={() => setLocalDbModalOpen(true)}
+          localFolderName={dbFolderName}
+        />
+      ) : (
+        <div
+          className="h-screen w-screen flex flex-col overflow-hidden bg-[#f4f5f7] dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors"
+          data-mode={activeMode}
+          data-tool={activeTool}
+          data-level={activeLevelId}
+          data-view={workspaceView}
+          data-theme={theme}
+          data-ppm={pixelsPerMeter.toFixed(2)}
+          data-entities={entities.length}
+        >
+          <TopToolbar
+            onZoomIn={() => canvasRef.current?.zoomIn()}
+            onZoomOut={() => canvasRef.current?.zoomOut()}
+            onFitToScreen={() => canvasRef.current?.fitToScreen()}
+            onSaveProjectFile={handleSaveProjectFile}
+            onOpenProjectFile={handleOpenProjectFile}
+            onGoHome={handleGoHome}
+            localFolderName={dbFolderName}
+            localFolderConnected={dbBackend === 'filesystem' && dbPermission === 'granted'}
+          />
+
+          {workspaceView === '2d' && <LevelMetricsBar />}
+
+          <main className="flex-1 min-h-0 flex relative overflow-hidden">
+            {workspaceView === '3d' ? (
+              <ThreeMassingPreview />
+            ) : (
+              <>
+                <LeftToolDock onImportImageFile={handleImportImageFile} />
+
+                <CanvasWorkspace
+                  ref={canvasRef}
+                  onImportImageFile={handleImportImageFile}
+                  onPolygonVertexCountChange={setPolygonVertexCount}
+                  onConnectorSourceLabelChange={setConnectorSourceLabel}
+                />
+
+                {/* Desktop Inspector Sidebar */}
+                <div className="hidden lg:flex h-full">
+                  <RightInspector onImportImageFile={handleImportImageFile} />
+                </div>
+
+                {/* Mobile/Tablet Inspector Toggle & Drawer */}
+                <button
+                  type="button"
+                  onClick={() => setMobileInspectorOpen((v) => !v)}
+                  aria-label="Toggle inspector panel"
+                  aria-expanded={mobileInspectorOpen}
+                  className="lg:hidden absolute top-3 right-3 z-20 h-9 px-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PanelRight className="w-4 h-4" />
+                  <span>Inspector</span>
+                </button>
+
+                {mobileInspectorOpen && (
+                  <div className="lg:hidden absolute inset-y-0 right-0 z-30 flex shadow-xl">
+                    <RightInspector onImportImageFile={handleImportImageFile} />
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Inline Toast Banner (avoids window.alert) */}
+            {toastMessage && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3 py-2 rounded-md border shadow-md text-xs font-medium flex items-center gap-2 ${
+                  toastMessage.kind === 'error'
+                    ? 'bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                }`}
+              >
+                {toastMessage.kind === 'error' && (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{toastMessage.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setToastMessage(null)}
+                  aria-label="Dismiss notification"
+                  className="ml-1 text-current opacity-60 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </main>
+
+          {workspaceView === '2d' && <ProgramMetricsDrawer />}
+
+          <StatusBar
+            polygonVertexCount={polygonVertexCount}
+            connectorSourceLabel={connectorSourceLabel}
+          />
+        </div>
+      )}
+
+      {/* Global Dialogs accessible from both Home Page & Workspace */}
+      <CalibrationModal onCalibrated={() => canvasRef.current?.fitToScreen()} />
+      <SetbackModal />
+      <NewProjectModal
+        onTemplateLoaded={() => {
+          const st = useCadStore.getState();
+          const snapshot = serializeProjectFile({
+            projectTitle: st.projectTitle,
+            pixelsPerMeter: st.pixelsPerMeter,
+            levels: st.levels,
+            activeLevelId: st.activeLevelId,
+            structuralGrid: st.structuralGrid,
+            layers: st.layers,
+            baseMap: st.baseMap,
+            entities: st.entities,
+          });
+          if (snapshot.entities.length > 0 || snapshot.baseMap) {
+            setRecentProjects(saveRecentProject(st.activeProjectId, snapshot));
+          }
+          setAppScreen('workspace');
+          requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+        }}
+      />
+      <LocalFolderModal
+        backend={dbBackend}
+        folderName={dbFolderName}
+        permission={dbPermission}
+        fsSupported={fsSupported}
+        records={dbRecords}
+        busy={dbBusy}
+        notice={dbNotice}
+        onChooseFolder={handleChooseLocalFolder}
+        onReconnectFolder={handleReconnectFolder}
+        onSyncFolder={handleSyncFolder}
+        onUnlinkFolder={handleUnlinkFolder}
+        onSaveCurrent={handleDbSaveCurrent}
+        onSaveAsNew={handleDbSaveAsNew}
+        onOpenRecord={handleDbOpenRecord}
+        onDuplicateRecord={handleDbDuplicateRecord}
+        onDeleteRecord={handleDbDeleteRecord}
+        onDownloadRecord={handleDbDownloadRecord}
+        onImportFolderFiles={handleImportFolderFiles}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
+      />
+      <ShortcutsModal />
+      <PresentationModal
+        onExportViewportPng={(opts) => canvasRef.current?.exportPng(opts)}
+      />
+    </>
+  );
+}
