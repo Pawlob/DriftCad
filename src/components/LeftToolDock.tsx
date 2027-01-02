@@ -364,6 +364,7 @@ export function LeftToolDock({ onImportImageFile }: LeftToolDockProps) {
   return (
     <aside
       aria-label="Drafting tools"
+      data-tour="tool-dock"
       className="relative w-13 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700/80 flex flex-col items-center py-2.5 gap-1.5 select-none z-20 transition-colors"
     >
       {/* Common Navigation Tools */}

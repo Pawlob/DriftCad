@@ -38,7 +38,7 @@ export const LevelMetricsBar: React.FC = () => {
   return (
     <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-900/95 px-3 text-xs select-none overflow-x-auto transition-colors">
       {/* Left: Mode Switcher (in 2D view) + Multi-floor Level Switcher + Grid */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div data-tour="mode-levels" className="flex items-center gap-2 shrink-0">
         {workspaceView === '2d' && (
           <>
             <nav

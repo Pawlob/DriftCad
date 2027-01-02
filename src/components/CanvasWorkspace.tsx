@@ -476,7 +476,7 @@ export const CanvasWorkspace = forwardRef<
         projectTitle
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)/g, '') || 'draftgrid-plan';
+          .replace(/(^-|-$)/g, '') || 'driftcad-plan';
       const a = document.createElement('a');
       a.href = dataUrl;
       a.download = `${safeSlug}-${scale}x.png`;
@@ -5388,6 +5388,7 @@ export const CanvasWorkspace = forwardRef<
   return (
     <div
       data-testid="cad-canvas-container"
+      data-tour="canvas-area"
       className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#fafbfd] dark:bg-slate-900"
       onDragOver={(e) => {
         e.preventDefault();

@@ -1226,7 +1226,7 @@ export function buildExportDocument(params: {
   } = params;
   return {
     schemaVersion: '1.2.0',
-    application: 'DraftGrid',
+    application: 'Driftcad',
     projectTitle,
     exportedAt: new Date().toISOString(),
     units: 'meters',

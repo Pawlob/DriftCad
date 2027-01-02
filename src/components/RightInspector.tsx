@@ -276,6 +276,7 @@ export function RightInspector({ onImportImageFile }: RightInspectorProps) {
   return (
     <aside
       aria-label="Inspector and layers panel"
+      data-tour="inspector"
       className="w-72 shrink-0 h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700/80 flex flex-col overflow-hidden select-none z-10 transition-colors"
     >
       {/* Inspector Tab Bar: Properties | Layers */}

@@ -216,7 +216,7 @@ export function generateDxfString(options: DxfExportOptions): string {
     levelId,
     includeGrid = true,
     includeText = true,
-    projectTitle = 'DraftGrid Export',
+    projectTitle = 'Driftcad Export',
   } = options;
 
   const out: string[] = [];

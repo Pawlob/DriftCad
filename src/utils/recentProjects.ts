@@ -12,7 +12,7 @@ import {
 import { buildPathGeometry, computeParkingBay } from './step6Geometry';
 
 export const RECENT_PROJECTS_STORAGE_KEY = 'draftgrid.recentProjects.v1';
-const MAX_RECENT_PROJECTS = 12;
+const MAX_RECENT_PROJECTS = 48;
 const MAX_INLINE_BASEMAP_CHARS = 320_000;
 
 export interface ThumbnailShape {
@@ -45,6 +45,10 @@ export interface RecentProjectEntry {
   hasBaseMap: boolean;
   thumbnail: ThumbnailGeometry;
   snapshot?: ProjectSnapshotData;
+  ownerId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  isDemoSeed?: boolean;
 }
 
 interface StoredRecentCatalog {
@@ -399,7 +403,12 @@ function writeCatalog(catalog: StoredRecentCatalog): boolean {
   }
 }
 
-function toEntry(id: string, snapshot: ProjectSnapshotData): RecentProjectEntry {
+function toEntry(
+  id: string,
+  snapshot: ProjectSnapshotData,
+  owner?: { id: string; fullName: string; email: string },
+  isDemoSeed?: boolean
+): RecentProjectEntry {
   const safeSnapshot: ProjectSnapshotData =
     snapshot.baseMap?.src && snapshot.baseMap.src.length > MAX_INLINE_BASEMAP_CHARS
       ? { ...snapshot, baseMap: null }
@@ -414,6 +423,14 @@ function toEntry(id: string, snapshot: ProjectSnapshotData): RecentProjectEntry 
     hasBaseMap: Boolean(snapshot.baseMap?.src),
     thumbnail: buildThumbnailGeometry(snapshot.entities),
     snapshot: safeSnapshot,
+    ...(owner
+      ? {
+          ownerId: owner.id,
+          ownerName: owner.fullName,
+          ownerEmail: owner.email,
+        }
+      : {}),
+    ...(isDemoSeed ? { isDemoSeed: true } : {}),
   };
 }
 
@@ -443,11 +460,70 @@ export function listRecentProjects(): RecentProjectEntry[] {
 }
 
 /** Inserts or updates a project in the localStorage recent projects list */
-export function saveRecentProject(id: string, snapshot: ProjectSnapshotData): RecentProjectEntry[] {
+export function saveRecentProject(
+  id: string,
+  snapshot: ProjectSnapshotData,
+  owner?: { id: string; fullName: string; email: string }
+): RecentProjectEntry[] {
   const catalog = readCatalog();
-  const entry = toEntry(id, snapshot);
+  const existing = catalog.projects.find((p) => p.id === id);
+  const resolvedOwner =
+    owner ??
+    (existing?.ownerId && existing.ownerName && existing.ownerEmail
+      ? {
+          id: existing.ownerId,
+          fullName: existing.ownerName,
+          email: existing.ownerEmail,
+        }
+      : undefined);
+  const entry = toEntry(id, snapshot, resolvedOwner);
   const next = [entry, ...catalog.projects.filter((p) => p.id !== id)];
   writeCatalog({ version: 1, projects: next });
+  return listRecentProjects();
+}
+
+/** Seeds sample multi-user projects once so the platform and Admin Projects Inspector are immediately populated. */
+export function seedDemoProjectsIfMissing(
+  seeds: Array<{
+    id: string;
+    owner: { id: string; fullName: string; email: string };
+    savedAt: string;
+    snapshot: ProjectSnapshotData;
+  }>
+): RecentProjectEntry[] {
+  const catalog = readCatalog();
+  const existingIds = new Set(catalog.projects.map((p) => p.id));
+  const additions: RecentProjectEntry[] = [];
+  for (const s of seeds) {
+    if (existingIds.has(s.id)) continue;
+    additions.push(
+      toEntry(s.id, { ...s.snapshot, savedAt: s.savedAt }, s.owner, true)
+    );
+  }
+  if (additions.length === 0) return listRecentProjects();
+  writeCatalog({ version: 1, projects: [...catalog.projects, ...additions] });
+  return listRecentProjects();
+}
+
+/** Deletes or detaches projects belonging to a deleted user account. */
+export function applyUserDeletionToProjects(
+  userId: string,
+  deleteProjects: boolean
+): RecentProjectEntry[] {
+  const catalog = readCatalog();
+  const projects = deleteProjects
+    ? catalog.projects.filter((p) => p.ownerId !== userId)
+    : catalog.projects.map((p) =>
+        p.ownerId === userId
+          ? {
+              ...p,
+              ownerId: undefined,
+              ownerName: 'Former User',
+              ownerEmail: 'unassigned',
+            }
+          : p
+      );
+  writeCatalog({ version: 1, projects });
   return listRecentProjects();
 }
 
@@ -469,7 +545,10 @@ export function renameRecentProject(id: string, newTitle: string): RecentProject
 }
 
 /** Duplicates a recent project in localStorage and returns the updated list + new entry */
-export function duplicateRecentProject(id: string): {
+export function duplicateRecentProject(
+  id: string,
+  newOwner?: { id: string; fullName: string; email: string }
+): {
   list: RecentProjectEntry[];
   created: RecentProjectEntry | null;
 } {
@@ -484,6 +563,14 @@ export function duplicateRecentProject(id: string): {
     id: newId,
     projectTitle: copyTitle,
     savedAt: now,
+    isDemoSeed: false,
+    ...(newOwner
+      ? {
+          ownerId: newOwner.id,
+          ownerName: newOwner.fullName,
+          ownerEmail: newOwner.email,
+        }
+      : {}),
     snapshot: source.snapshot
       ? { ...structuredClone(source.snapshot), projectTitle: copyTitle, savedAt: now }
       : undefined,

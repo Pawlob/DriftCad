@@ -1,3 +1,4 @@
+import { Compass } from 'lucide-react';
 import { useCadStore } from '../store/useCadStore';
 import { formatScaleRatio, roundTo } from '../utils/geometry';
 import { getStampDefinition } from '../utils/stampRenderer';
@@ -5,11 +6,13 @@ import { getStampDefinition } from '../utils/stampRenderer';
 interface StatusBarProps {
   polygonVertexCount: number;
   connectorSourceLabel: string | null;
+  onStartTour?: () => void;
 }
 
 export function StatusBar({
   polygonVertexCount,
   connectorSourceLabel,
+  onStartTour,
 }: StatusBarProps) {
   const cursorWorld = useCadStore((s) => s.cursorWorld);
   const zoom = useCadStore((s) => s.viewport.zoom);
@@ -163,6 +166,19 @@ export function StatusBar({
           {scaleRatio} · {roundTo(pixelsPerMeter, 2)} px/m
         </span>
         <span className="text-slate-300 dark:text-slate-600">|</span>
+        {onStartTour && (
+          <button
+            type="button"
+            data-testid="btn-start-tour"
+            onClick={onStartTour}
+            title="Start Interactive Workspace Tour"
+            aria-label="Start interactive workspace tour"
+            className="h-5 px-1.5 rounded border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-sans font-medium text-[10px] inline-flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <Compass className="w-3 h-3" />
+            <span className="hidden sm:inline">Tour</span>
+          </button>
+        )}
         <button
           type="button"
           data-testid="btn-shortcuts"

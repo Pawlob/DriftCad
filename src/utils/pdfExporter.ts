@@ -574,7 +574,7 @@ function drawPdfPage(
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(9.5);
-  doc.text('DRAFTGRID', tbX + 4, tbY + 7);
+  doc.text('DRIFTCAD', tbX + 4, tbY + 7);
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
   doc.text(`${opts.paperSize} ${opts.orientation.toUpperCase()}`, tbX + 4, tbY + 11);

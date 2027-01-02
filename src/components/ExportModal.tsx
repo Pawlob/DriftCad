@@ -43,7 +43,7 @@ export function ExportModal({ onDownloadPng }: ExportModalProps) {
     projectTitle
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || 'draftgrid-project';
+      .replace(/(^-|-$)/g, '') || 'driftcad-project';
 
   const handleCopyJson = async () => {
     try {

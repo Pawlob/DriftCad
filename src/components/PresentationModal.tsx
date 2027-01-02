@@ -39,6 +39,11 @@ import {
   generateColladaDae,
   generateObjAndMtl,
 } from '../utils/sketchup3dExporter';
+import {
+  recordActivityEvent,
+  type ExportFormatCode,
+} from '../utils/adminService';
+import { getCurrentUser } from '../utils/authService';
 import type { ExportPngOptions } from './CanvasWorkspace';
 
 interface PresentationModalProps {
@@ -81,7 +86,7 @@ export function PresentationModal({
   );
   const [titleBlock, setTitleBlock] = useState<TitleBlockMeta>(() => ({
     clientName: 'Civic Development Group',
-    designerName: 'DraftGrid Studio',
+    designerName: 'Driftcad Studio',
     date: new Date().toISOString().slice(0, 10),
     sheetNumber: 'A-101',
     autoScale: true,
@@ -239,6 +244,18 @@ export function PresentationModal({
 
   const slug = sanitizeSlug(projectTitle);
 
+  const logExport = (format: ExportFormatCode, summary: string) => {
+    const user = getCurrentUser();
+    recordActivityEvent({
+      type: 'export',
+      actorName: user?.fullName ?? 'Guest User',
+      actorEmail: user?.email,
+      summary,
+      detail: projectTitle,
+      exportFormat: format,
+    });
+  };
+
   const handleExportSheetPng = (scale: 1 | 2 | 4, transparentBg: boolean) => {
     const offscreen = document.createElement('canvas');
     // Cap max pixel density on huge Arch D / A1 sheets so browsers never crash
@@ -265,6 +282,7 @@ export function PresentationModal({
       basePxPerMm * scale
     );
     downloadCanvasPng(offscreen, `${slug}-${paperSize.toLowerCase().replace(/\s+/g, '')}-${scale}x.png`);
+    logExport('PNG', `Exported ${paperSize} PNG sheet (${scale}x)`);
     showToast(`Exported ${paperSize} sheet PNG (${scale}x)`);
   };
 
@@ -281,6 +299,7 @@ export function PresentationModal({
       baseMap,
       pixelsPerMeter,
     });
+    logExport('PDF', `Exported ${levels.length + 3}-page presentation PDF`);
     showToast(`Exported ${levels.length + 3}-page presentation PDF`);
   };
 
@@ -298,12 +317,14 @@ export function PresentationModal({
         ? sanitizeSlug(getLevelDisplayName(levels, activeLevelId))
         : 'all-levels';
     triggerTextDownload(dxf, `${slug}-${scopeSuffix}.dxf`, 'application/dxf');
+    logExport('DXF', `Exported layered DXF (${scopeSuffix})`);
     showToast(`Exported AutoCAD-compatible .dxf (${scopeSuffix})`);
   };
 
   const handleExportDae = () => {
     const dae = generateColladaDae(model3d);
     triggerTextDownload(dae, `${slug}-massing.dae`, 'model/vnd.collada+xml');
+    logExport('DAE', 'Exported SketchUp 3D Collada (.dae)');
     showToast('Exported SketchUp 3D Collada (.dae)');
   };
 
@@ -311,6 +332,7 @@ export function PresentationModal({
     const mtlName = `${slug}-massing.mtl`;
     const { obj } = generateObjAndMtl(model3d, mtlName);
     triggerTextDownload(obj, `${slug}-massing.obj`, 'text/plain;charset=utf-8');
+    logExport('OBJ', 'Exported Wavefront 3D mesh (.obj)');
     showToast('Exported Wavefront 3D mesh (.obj)');
   };
 
@@ -318,6 +340,7 @@ export function PresentationModal({
     const mtlName = `${slug}-massing.mtl`;
     const { mtl } = generateObjAndMtl(model3d, mtlName);
     triggerTextDownload(mtl, mtlName, 'text/plain;charset=utf-8');
+    logExport('MTL', 'Exported 3D material library (.mtl)');
     showToast('Exported material library (.mtl)');
   };
 
@@ -352,6 +375,7 @@ export function PresentationModal({
       `${slug}.json`,
       'application/json'
     );
+    logExport('JSON', 'Exported normalized JSON geometry');
     showToast('Exported normalized JSON geometry');
   };
 

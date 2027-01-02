@@ -387,7 +387,7 @@ function MassingSceneContent({
       {siteBoundaryLine && <primitive object={siteBoundaryLine} />}
 
       {/* Extruded 3D Massing (Exact Step 4 SketchUp Geometry + Architectural Edge Lines) */}
-      <group name="DraftGridMassing">
+      <group name="DriftcadMassing">
         {builtMeshes.map(({ group, geometry, edges }) => {
           const isSiteFloor = group.name.startsWith('Slab_Site_Floor');
           const isSlab = group.name.startsWith('Slab_');

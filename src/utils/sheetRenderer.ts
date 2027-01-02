@@ -1044,7 +1044,7 @@ export function renderPresentationSheetToCanvas(
     ctx.font = `700 ${Math.max(8, smm(3.8))}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('DRAFTGRID', mm(tbX + padX), mm(curY));
+    ctx.fillText('DRIFTCAD', mm(tbX + padX), mm(curY));
     ctx.fillStyle = '#64748b';
     ctx.font = `600 ${Math.max(6, smm(2.15))}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(

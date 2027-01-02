@@ -6,20 +6,24 @@ import {
   FolderOpen,
   FolderSync,
   LayoutTemplate,
+  LogOut,
   Maximize2,
   Moon,
   PenTool,
   Redo2,
   Ruler,
   Save,
+  ShieldCheck,
   Square,
   Sun,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useCadStore } from '../store/useCadStore';
+import type { PublicUser } from '../utils/authService';
+import { DriftcadLogo } from './DriftcadLogo';
 
 interface TopToolbarProps {
   onZoomIn: () => void;
@@ -28,6 +32,10 @@ interface TopToolbarProps {
   onSaveProjectFile: () => void;
   onOpenProjectFile: (file: File) => void;
   onGoHome?: () => void;
+  currentUser?: PublicUser | null;
+  onOpenAuth?: () => void;
+  onLogout?: () => void;
+  onOpenAdminPanel?: () => void;
   localFolderName?: string | null;
   localFolderConnected?: boolean;
 }
@@ -39,10 +47,16 @@ export function TopToolbar({
   onSaveProjectFile,
   onOpenProjectFile,
   onGoHome,
+  currentUser,
+  onOpenAuth,
+  onLogout,
+  onOpenAdminPanel,
   localFolderName,
   localFolderConnected,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const isAdmin = currentUser?.systemRole === 'admin';
 
   const projectTitle = useCadStore((s) => s.projectTitle);
   const setProjectTitle = useCadStore((s) => s.setProjectTitle);
@@ -75,45 +89,9 @@ export function TopToolbar({
           aria-label="Home and Projects"
           className="flex items-center gap-2 pr-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
         >
-          <div
-            className="w-7 h-7 rounded bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center shrink-0"
-            aria-hidden="true"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <rect
-                x="2"
-                y="2"
-                width="12"
-                height="12"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-              <line
-                x1="2"
-                y1="8"
-                x2="14"
-                y2="8"
-                stroke="currentColor"
-                strokeWidth="1"
-              />
-              <line
-                x1="8"
-                y1="2"
-                x2="8"
-                y2="14"
-                stroke="currentColor"
-                strokeWidth="1"
-              />
-            </svg>
-          </div>
+          <DriftcadLogo size={28} />
           <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 hidden sm:inline">
-            DraftGrid
+            Driftcad
           </span>
         </button>
         <span className="text-slate-300 dark:text-slate-600 hidden sm:inline" aria-hidden="true">
@@ -155,6 +133,7 @@ export function TopToolbar({
       {/* Center: 2D Canvas | 3D Preview | Presentation Sheet Toggle */}
       <nav
         aria-label="Workspace view"
+        data-tour="view-switcher"
         className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200/80 dark:border-slate-700 shrink-0"
       >
         <button
@@ -339,6 +318,7 @@ export function TopToolbar({
         <div
           role="group"
           aria-label="Drawing style"
+          data-tour="style-toggle"
           className="hidden md:flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200/80 dark:border-slate-700 mr-1"
         >
           <button
@@ -397,6 +377,89 @@ export function TopToolbar({
           )}
         </button>
 
+        {/* Admin Panel Quick Link (Admins Only) */}
+        {isAdmin && onOpenAdminPanel && (
+          <button
+            type="button"
+            data-testid="toolbar-admin-panel-btn"
+            onClick={onOpenAdminPanel}
+            title="Open Admin Dashboard"
+            className="hidden sm:inline-flex h-8 px-2 rounded border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Admin</span>
+          </button>
+        )}
+
+        {/* User Avatar Menu */}
+        {currentUser ? (
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="toolbar-user-menu-btn"
+              onClick={() => setUserMenuOpen((v) => !v)}
+              title={currentUser.fullName}
+              className="w-7 h-7 rounded-full bg-slate-900 dark:bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              {currentUser.fullName.slice(0, 2).toUpperCase()}
+            </button>
+            {userMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setUserMenuOpen(false)}
+                />
+                <div className="absolute right-0 mt-2 w-52 z-50 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1.5">
+                  <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {currentUser.fullName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {currentUser.email}
+                    </div>
+                  </div>
+                  {isAdmin && onOpenAdminPanel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onOpenAdminPanel();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Admin Panel</span>
+                    </button>
+                  )}
+                  {onLogout && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onLogout();
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          onOpenAuth && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden sm:inline-flex h-8 px-2 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 items-center whitespace-nowrap cursor-pointer"
+            >
+              Sign In
+            </button>
+          )
+        )}
+
         {/* Export Center Button */}
         <button
           type="button"
@@ -405,6 +468,7 @@ export function TopToolbar({
             setExportModalOpen(true);
           }}
           data-testid="open-presentation-btn"
+          data-tour="export-btn"
           className="h-8 px-2.5 rounded bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5 shrink-0" />

@@ -8,11 +8,17 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  LogOut,
+  Megaphone,
   Moon,
   Pencil,
   Plus,
+  ShieldCheck,
+  Sparkles,
   Sun,
+  Table2,
   Trash2,
+  User as UserIcon,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -20,40 +26,21 @@ import {
   type ProjectTemplateId,
 } from '../data/projectTemplates';
 import {
+  BUILTIN_HOME_LABELS,
+  formatSiteArea,
+  type CustomStarterTemplate,
+  type PlatformSettings,
+} from '../utils/adminService';
+import type { PublicUser } from '../utils/authService';
+import {
   buildThumbnailGeometry,
   computeProjectSiteAreaSqM,
   formatRelativeTime,
   type RecentProjectEntry,
 } from '../utils/recentProjects';
 import heroMassingImage from '../assets/images/studio_massing_preview_1798802611730.jpg';
+import { DriftcadLogo } from './DriftcadLogo';
 import { ProjectThumbnail } from './ProjectThumbnail';
-
-const FEATURED_TEMPLATE_IDS: Array<{
-  id: ProjectTemplateId;
-  displayTitle: string;
-  tagLine: string;
-}> = [
-  {
-    id: 'irregular-masterplan',
-    displayTitle: 'Irregular Corner Urban Plot',
-    tagLine: 'Site Analysis, Setbacks & 60° Parking',
-  },
-  {
-    id: 'commercial-corner',
-    displayTitle: 'Mixed-Use Building',
-    tagLine: 'Bubble Diagram, Zoning & Tower Massing',
-  },
-  {
-    id: 'residential-20x30',
-    displayTitle: 'Residential Villa Schematic',
-    tagLine: 'Walls, Stairs, Openings & 3D Massing',
-  },
-  {
-    id: 'riverfront-demo',
-    displayTitle: 'Riverfront Multi-Level Survey',
-    tagLine: 'Calibrated Map, Site Stamps & Levels',
-  },
-];
 
 const WORKFLOW_STEPS = [
   {
@@ -110,7 +97,13 @@ interface HomePageProps {
   activeProjectTitle: string;
   activeEntityCount: number;
   theme: 'light' | 'dark';
+  currentUser: PublicUser | null;
+  platformSettings: PlatformSettings;
+  customTemplates: CustomStarterTemplate[];
   onToggleTheme: () => void;
+  onOpenAuth: (mode?: 'login' | 'signup') => void;
+  onLogout: () => void;
+  onOpenAdminPanel: () => void;
   onResumeWorkspace: () => void;
   onStartFromSiteMap: (file: File) => void;
   onStartBlank: () => void;
@@ -121,6 +114,7 @@ interface HomePageProps {
   onExportRecentProject: (entry: RecentProjectEntry) => void;
   onDeleteRecentProject: (id: string) => void;
   onOpenTemplate: (templateId: ProjectTemplateId) => void;
+  onOpenCustomTemplate: (template: CustomStarterTemplate) => void;
   onOpenAllTemplates: () => void;
   onOpenLocalFolderDb: () => void;
   localFolderName?: string | null;
@@ -131,7 +125,13 @@ export function HomePage({
   activeProjectTitle,
   activeEntityCount,
   theme,
+  currentUser,
+  platformSettings,
+  customTemplates,
   onToggleTheme,
+  onOpenAuth,
+  onLogout,
+  onOpenAdminPanel,
   onResumeWorkspace,
   onStartFromSiteMap,
   onStartBlank,
@@ -142,6 +142,7 @@ export function HomePage({
   onExportRecentProject,
   onDeleteRecentProject,
   onOpenTemplate,
+  onOpenCustomTemplate,
   onOpenAllTemplates,
   onOpenLocalFolderDb,
   localFolderName,
@@ -153,21 +154,70 @@ export function HomePage({
   const [draftTitle, setDraftTitle] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const featuredTemplates = useMemo(() => {
-    return FEATURED_TEMPLATE_IDS.map((meta) => {
-      const tpl = PROJECT_TEMPLATES.find((t) => t.id === meta.id);
-      if (!tpl) return null;
-      const built = tpl.build();
-      return {
-        ...meta,
-        tpl,
-        siteAreaSqM: computeProjectSiteAreaSqM(built.entities),
-        levelCount: built.levels.length,
-        thumbnail: buildThumbnailGeometry(built.entities),
-      };
-    }).filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, []);
+  const isAdmin = currentUser?.systemRole === 'admin';
+
+  const visibleTemplates = useMemo(() => {
+    const items: Array<
+      | {
+          kind: 'builtin';
+          id: ProjectTemplateId;
+          displayTitle: string;
+          tagLine: string;
+          dimensionsLabel: string;
+          siteAreaSqM: number;
+          levelCount: number;
+          thumbnail: ReturnType<typeof buildThumbnailGeometry>;
+        }
+      | {
+          kind: 'custom';
+          id: string;
+          custom: CustomStarterTemplate;
+          displayTitle: string;
+          tagLine: string;
+          dimensionsLabel: string;
+          siteAreaSqM: number;
+          levelCount: number;
+          thumbnail: ReturnType<typeof buildThumbnailGeometry>;
+        }
+    > = [];
+
+    for (const cfg of platformSettings.templateConfigs) {
+      if (!cfg.enabled) continue;
+      if (cfg.source === 'custom') {
+        const ct = customTemplates.find((t) => t.id === cfg.id);
+        if (!ct) continue;
+        items.push({
+          kind: 'custom',
+          id: ct.id,
+          custom: ct,
+          displayTitle: ct.name,
+          tagLine: ct.subtitle,
+          dimensionsLabel: ct.dimensionsLabel,
+          siteAreaSqM: ct.siteAreaSqM,
+          levelCount: ct.levelCount,
+          thumbnail: ct.thumbnail,
+        });
+      } else {
+        const tpl = PROJECT_TEMPLATES.find((t) => t.id === (cfg.id as ProjectTemplateId));
+        if (!tpl) continue;
+        const built = tpl.build();
+        const meta = BUILTIN_HOME_LABELS[tpl.id];
+        items.push({
+          kind: 'builtin',
+          id: tpl.id,
+          displayTitle: meta?.displayTitle ?? tpl.name,
+          tagLine: meta?.tagLine ?? tpl.subtitle,
+          dimensionsLabel: tpl.dimensionsLabel,
+          siteAreaSqM: computeProjectSiteAreaSqM(built.entities),
+          levelCount: built.levels.length,
+          thumbnail: buildThumbnailGeometry(built.entities),
+        });
+      }
+    }
+    return items.slice(0, 8);
+  }, [platformSettings.templateConfigs, customTemplates]);
 
   // Build crisp mini-stage thumbnails directly from real studio templates
   const stagePreviews = useMemo(() => {
@@ -239,24 +289,26 @@ export function HomePage({
         }}
       />
 
-      {/* Top Bar (Strict 3-zone contract: Wordmark — 4 Nav Links — 1 Primary Action) */}
+      {/* Admin-Controlled Platform Announcement Banner */}
+      {platformSettings.announcementEnabled && platformSettings.announcementText.trim() && (
+        <div
+          data-testid="platform-announcement-banner"
+          className="bg-blue-700 dark:bg-indigo-700 text-white px-4 py-2 text-xs font-medium flex items-center justify-center gap-2 text-center"
+        >
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
+          <span>{platformSettings.announcementText}</span>
+        </div>
+      )}
+
+      {/* Top Bar */}
       <header className="sticky top-0 z-30 h-16 bg-white/92 dark:bg-[#0b1220]/92 backdrop-blur-sm border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-[1280px] h-full mx-auto px-6 flex items-center justify-between gap-8">
+        <div className="max-w-[1280px] h-full mx-auto px-6 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
             className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
           >
-            <span
-              className="w-7 h-7 rounded bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center shrink-0"
-              aria-hidden="true"
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-                <rect x="2" y="2" width="12" height="12" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" strokeWidth="1" />
-                <line x1="8" y1="2" x2="8" y2="14" stroke="currentColor" strokeWidth="1" />
-              </svg>
-            </span>
-            <span>DraftGrid</span>
+            <DriftcadLogo size={28} />
+            <span>Driftcad</span>
           </a>
 
           <nav
@@ -289,15 +341,102 @@ export function HomePage({
             </a>
           </nav>
 
-          <button
-            type="button"
-            data-testid="home-open-workspace-btn"
-            onClick={onResumeWorkspace}
-            className="px-4 py-2 rounded-md bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>Open Workspace</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                data-testid="home-admin-panel-link"
+                onClick={onOpenAdminPanel}
+                className="h-9 px-3 rounded-md border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Admin Panel</span>
+              </button>
+            )}
+
+            {currentUser ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  data-testid="home-user-menu-btn"
+                  onClick={() => setUserMenuOpen((v) => !v)}
+                  className="h-9 pl-1.5 pr-2.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <span className="w-6 h-6 rounded-full bg-slate-900 dark:bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                    {currentUser.fullName.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="hidden sm:inline text-xs font-medium text-slate-800 dark:text-slate-100 max-w-[110px] truncate">
+                    {currentUser.fullName.split(' ')[0]}
+                  </span>
+                </button>
+                {userMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setUserMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-56 z-50 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1.5">
+                      <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {currentUser.fullName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {currentUser.email}
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                          {isAdmin ? 'Admin' : currentUser.role}
+                        </div>
+                      </div>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            onOpenAdminPanel();
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 flex items-center gap-2 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Admin Panel</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          onLogout();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="home-signin-btn"
+                onClick={() => onOpenAuth('login')}
+                className="h-9 px-3 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <UserIcon className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="home-open-workspace-btn"
+              onClick={onResumeWorkspace}
+              className="h-9 px-4 rounded-md bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Open Workspace</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -355,8 +494,27 @@ export function HomePage({
                 </button>
               </div>
 
+              <div
+                data-testid="hero-program-table-benefit"
+                className="mb-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/80 px-3.5 py-2.5 flex items-start gap-3 max-w-[46ch]"
+              >
+                <span className="mt-0.5 w-7 h-7 rounded-md bg-blue-50 dark:bg-blue-950/70 border border-blue-200/80 dark:border-blue-800/70 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                  <Table2 className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Automatic Program Table
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                    Instantly compiles room areas, floor totals, GFA, coverage, FAR, and parking counts as you draw — included in exported PDF sheets.
+                  </p>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                 <span>Metric scale calibration</span>
+                <span aria-hidden="true">·</span>
+                <span>Auto program table</span>
                 <span aria-hidden="true">·</span>
                 <span>Multi-level areas</span>
                 <span aria-hidden="true">·</span>
@@ -681,9 +839,7 @@ export function HomePage({
                         {/* Unboxed quiet metadata line */}
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                           <span>
-                            {entry.siteAreaSqM > 0
-                              ? `${entry.siteAreaSqM.toLocaleString()} m²`
-                              : 'No site boundary'}
+                            {formatSiteArea(entry.siteAreaSqM, platformSettings.defaultUnitSystem)}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
@@ -775,12 +931,16 @@ export function HomePage({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {featuredTemplates.map((item) => (
+            {visibleTemplates.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 data-testid={`home-template-${item.id}`}
-                onClick={() => onOpenTemplate(item.id)}
+                onClick={() =>
+                  item.kind === 'custom'
+                    ? onOpenCustomTemplate(item.custom)
+                    : onOpenTemplate(item.id)
+                }
                 className="group text-left rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden hover:border-blue-600 dark:hover:border-blue-500 transition-colors flex flex-col cursor-pointer"
               >
                 <ProjectThumbnail
@@ -789,12 +949,20 @@ export function HomePage({
                   className="h-36"
                 />
                 <div className="p-4 flex-1 flex flex-col gap-1.5">
-                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {item.siteAreaSqM > 0
-                      ? `${item.siteAreaSqM.toLocaleString()} m²`
-                      : item.tpl.dimensionsLabel}
-                    <span aria-hidden="true"> · </span>
-                    {item.levelCount} {item.levelCount === 1 ? 'level' : 'levels'}
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <span className="truncate">
+                      {item.siteAreaSqM > 0
+                        ? formatSiteArea(item.siteAreaSqM, platformSettings.defaultUnitSystem)
+                        : item.dimensionsLabel}
+                      <span aria-hidden="true"> · </span>
+                      {item.levelCount} {item.levelCount === 1 ? 'level' : 'levels'}
+                    </span>
+                    {item.kind === 'custom' && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 text-[9px] font-sans font-semibold shrink-0">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        Featured
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
                     {item.displayTitle}
@@ -886,9 +1054,10 @@ export function HomePage({
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40">
         <div className="max-w-[1280px] mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <DriftcadLogo size={20} />
             <span className="font-semibold text-slate-800 dark:text-slate-200">
-              DraftGrid
+              Driftcad
             </span>
             <span aria-hidden="true">·</span>
             <span>All projects stay stored locally in your browser</span>

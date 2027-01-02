@@ -240,7 +240,7 @@ export function parseBundleBackup(
       parsed.format !== 'draftgrid-local-db-backup' ||
       !Array.isArray(parsed.projects)
     ) {
-      return { ok: false, error: 'Not a valid DraftGrid database backup file.' };
+      return { ok: false, error: 'Not a valid Driftcad database backup file.' };
     }
     const entries: Array<{
       record: LocalProjectRecord;

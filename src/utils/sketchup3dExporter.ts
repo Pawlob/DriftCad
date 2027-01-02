@@ -606,7 +606,7 @@ export function buildSketchUp3dModel(options: SketchUp3dOptions): Generated3dMod
 /** Generate Wavefront .OBJ and companion .MTL strings (preserves groups & colors for SketchUp) */
 export function generateObjAndMtl(
   model: Generated3dModel,
-  mtlFileName = 'draftgrid-massing.mtl'
+  mtlFileName = 'driftcad-massing.mtl'
 ): { obj: string; mtl: string } {
   const uniqueMaterials = new Map<string, { colorHex: string; opacity: number }>();
   for (const g of model.groups) {
@@ -618,7 +618,7 @@ export function generateObjAndMtl(
     }
   }
 
-  const mtlLines: string[] = ['# DraftGrid SketchUp 3D Material Library'];
+  const mtlLines: string[] = ['# Driftcad SketchUp 3D Material Library'];
   for (const [matId, meta] of uniqueMaterials) {
     const [r, g, b] = hexToRgb01(meta.colorHex);
     mtlLines.push(
@@ -632,7 +632,7 @@ export function generateObjAndMtl(
   }
 
   const objLines: string[] = [
-    '# DraftGrid 3D Massing Export (1 unit = 1 meter, Z-up)',
+    '# Driftcad 3D Massing Export (1 unit = 1 meter, Z-up)',
     `mtllib ${mtlFileName}`,
     '',
   ];
@@ -745,7 +745,7 @@ export function generateColladaDae(model: Generated3dModel): string {
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
   <asset>
     <contributor>
-      <authoring_tool>DraftGrid Architectural Pre-Design Workspace</authoring_tool>
+      <authoring_tool>Driftcad Architectural Pre-Design Workspace</authoring_tool>
     </contributor>
     <created>${timestamp}</created>
     <modified>${timestamp}</modified>
@@ -762,12 +762,12 @@ ${materialsXml.join('\n')}
 ${geometriesXml.join('\n')}
   </library_geometries>
   <library_visual_scenes>
-    <visual_scene id="DraftGridScene" name="DraftGridScene">
+    <visual_scene id="DriftcadScene" name="DriftcadScene">
 ${nodesXml.join('\n')}
     </visual_scene>
   </library_visual_scenes>
   <scene>
-    <instance_visual_scene url="#DraftGridScene"/>
+    <instance_visual_scene url="#DriftcadScene"/>
   </scene>
 </COLLADA>
 `;

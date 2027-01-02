@@ -1,5 +1,7 @@
-import { AlertCircle, PanelRight, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Box, Eye, Layers, PanelRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AdminDashboard } from './components/AdminDashboard';
+import { AuthModal } from './components/AuthModal';
 import { CalibrationModal } from './components/CalibrationModal';
 import {
   CanvasWorkspace,
@@ -18,14 +20,38 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { StatusBar } from './components/StatusBar';
 import { ThreeMassingPreview } from './components/ThreeMassingPreview';
 import { TopToolbar } from './components/TopToolbar';
-import type { ProjectTemplateId } from './data/projectTemplates';
+import { WorkspaceTour } from './components/WorkspaceTour';
+import {
+  PROJECT_TEMPLATES,
+  type ProjectTemplateId,
+} from './data/projectTemplates';
 import { useCadStore } from './store/useCadStore';
+import {
+  getPlatformSettings,
+  listActivityEvents,
+  listCustomStarterTemplates,
+  recordActivityEvent,
+  type ActivityEvent,
+  type CustomStarterTemplate,
+  type PlatformSettings,
+} from './utils/adminService';
+import {
+  getCurrentUser,
+  isAdminUser,
+  listUsers,
+  logoutUser,
+  type PublicUser,
+} from './utils/authService';
 import {
   getCadFileExtension,
   importCadVectorFile,
   isCadVectorFile,
 } from './utils/cadVectorImport';
-import { sanitizeSlug, triggerTextDownload } from './utils/exportTypes';
+import {
+  DEFAULT_SHEET_LAYER_FLAGS,
+  sanitizeSlug,
+  triggerTextDownload,
+} from './utils/exportTypes';
 import {
   buildProjectRecord,
   createBundleBackup,
@@ -55,27 +81,120 @@ import {
   type LocalFolderPermissionState,
   type LocalProjectRecord,
 } from './utils/localFolderDb';
+import { exportMultiPagePdf } from './utils/pdfExporter';
 import {
   parseProjectFile,
   saveProjectToLocalStorage,
   serializeProjectFile,
 } from './utils/projectStorage';
 import {
+  applyUserDeletionToProjects,
   deleteRecentProject,
   duplicateRecentProject,
   getRecentProjectSnapshot,
   listRecentProjects,
   renameRecentProject,
   saveRecentProject,
+  seedDemoProjectsIfMissing,
   type RecentProjectEntry,
 } from './utils/recentProjects';
+import {
+  hasSeenWorkspaceTour,
+  markWorkspaceTourSeen,
+} from './utils/tourState';
+
+const DEMO_PROJECT_SEEDS: Array<{
+  seedId: string;
+  templateId: ProjectTemplateId;
+  ownerId: string;
+  hoursAgo: number;
+}> = [
+  {
+    seedId: 'demo-seed-irregular-masterplan',
+    templateId: 'irregular-masterplan',
+    ownerId: 'user-maya-lin',
+    hoursAgo: 5,
+  },
+  {
+    seedId: 'demo-seed-commercial-corner',
+    templateId: 'commercial-corner',
+    ownerId: 'user-daniel-kalu',
+    hoursAgo: 18,
+  },
+  {
+    seedId: 'demo-seed-residential-villa',
+    templateId: 'residential-20x30',
+    ownerId: 'user-sora-takahashi',
+    hoursAgo: 34,
+  },
+  {
+    seedId: 'demo-seed-riverfront-survey',
+    templateId: 'riverfront-demo',
+    ownerId: 'user-admin-demo',
+    hoursAgo: 56,
+  },
+  {
+    seedId: 'demo-seed-bubble-program',
+    templateId: 'bubble-program',
+    ownerId: 'user-maya-lin',
+    hoursAgo: 84,
+  },
+];
 
 export default function App() {
   const canvasRef = useRef<CanvasWorkspaceHandle>(null);
-  const [appScreen, setAppScreen] = useState<'home' | 'workspace'>('home');
-  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(() =>
-    listRecentProjects()
+  const [appScreen, setAppScreen] = useState<'home' | 'workspace' | 'admin'>('home');
+  const [currentUser, setCurrentUser] = useState<PublicUser | null>(() =>
+    getCurrentUser()
   );
+  const [users, setUsers] = useState<PublicUser[]>(() => listUsers());
+  const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>(() =>
+    listActivityEvents()
+  );
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(() =>
+    getPlatformSettings()
+  );
+  const [customTemplates, setCustomTemplates] = useState<CustomStarterTemplate[]>(() =>
+    listCustomStarterTemplates()
+  );
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [inspectingMeta, setInspectingMeta] = useState<{
+    projectTitle: string;
+    ownerName: string;
+    ownerEmail: string;
+  } | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(() => {
+    const seededUsers = listUsers();
+    const seeds = DEMO_PROJECT_SEEDS.flatMap((def) => {
+      const tpl = PROJECT_TEMPLATES.find((t) => t.id === def.templateId);
+      const owner = seededUsers.find((u) => u.id === def.ownerId);
+      if (!tpl || !owner) return [];
+      const built = tpl.build();
+      const savedAt = new Date(Date.now() - def.hoursAgo * 3_600_000).toISOString();
+      const snapshot = serializeProjectFile({
+        projectTitle: built.projectTitle,
+        pixelsPerMeter: built.pixelsPerMeter,
+        levels: built.levels,
+        activeLevelId: built.levels[0]?.id ?? 'level-0',
+        structuralGrid: built.structuralGrid,
+        layers: built.layers,
+        baseMap: built.baseMap,
+        entities: built.entities,
+      });
+      return [
+        {
+          id: def.seedId,
+          owner: { id: owner.id, fullName: owner.fullName, email: owner.email },
+          savedAt,
+          snapshot,
+        },
+      ];
+    });
+    return seedDemoProjectsIfMissing(seeds);
+  });
   const [polygonVertexCount, setPolygonVertexCount] = useState(0);
   const [connectorSourceLabel, setConnectorSourceLabel] = useState<string | null>(
     null
@@ -115,6 +234,7 @@ export default function App() {
   const baseMap = useCadStore((s) => s.baseMap);
   const entities = useCadStore((s) => s.entities);
   const workspaceView = useCadStore((s) => s.workspaceView);
+  const setWorkspaceView = useCadStore((s) => s.setWorkspaceView);
   const theme = useCadStore((s) => s.theme);
   const toggleTheme = useCadStore((s) => s.toggleTheme);
   const setSaveStatus = useCadStore((s) => s.setSaveStatus);
@@ -153,6 +273,155 @@ export default function App() {
   const showToast = useCallback((kind: 'error' | 'info', text: string) => {
     setToastMessage({ kind, text });
   }, []);
+
+  const currentOwnerPayload = useCallback(
+    () =>
+      currentUser
+        ? {
+            id: currentUser.id,
+            fullName: currentUser.fullName,
+            email: currentUser.email,
+          }
+        : undefined,
+    [currentUser]
+  );
+
+  const refreshAdminData = useCallback(() => {
+    const freshUser = getCurrentUser();
+    setCurrentUser(freshUser);
+    setUsers(listUsers());
+    setRecentProjects(listRecentProjects());
+    setActivityEvents(listActivityEvents());
+    setPlatformSettings(getPlatformSettings());
+    setCustomTemplates(listCustomStarterTemplates());
+  }, []);
+
+  const ensureCanEnterWorkspace = useCallback(() => {
+    if (!platformSettings.allowGuestMode && !currentUser) {
+      setAuthModalMode('login');
+      setAuthModalOpen(true);
+      showToast('info', 'Please sign in to access the workspace.');
+      return false;
+    }
+    return true;
+  }, [platformSettings.allowGuestMode, currentUser, showToast]);
+
+  const handleOpenAuth = useCallback((mode: 'login' | 'signup' = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    (user: PublicUser, isNewSignup: boolean) => {
+      setCurrentUser(user);
+      setUsers(listUsers());
+      setActivityEvents(listActivityEvents());
+      setAuthModalOpen(false);
+      showToast(
+        'info',
+        isNewSignup
+          ? `Welcome to Driftcad, ${user.fullName}!`
+          : `Signed in as ${user.fullName}${user.systemRole === 'admin' ? ' (Admin)' : ''}.`
+      );
+    },
+    [showToast]
+  );
+
+  const handleLogout = useCallback(() => {
+    logoutUser();
+    setCurrentUser(null);
+    setInspectingMeta(null);
+    if (appScreen === 'admin') {
+      setAppScreen('home');
+      if (window.location.hash === '#admin') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    showToast('info', 'Signed out.');
+  }, [appScreen, showToast]);
+
+  const handleOpenAdminPanel = useCallback(() => {
+    const fresh = getCurrentUser();
+    if (!isAdminUser(fresh)) {
+      showToast('error', 'Administrator access is required to open the Admin Panel.');
+      setAppScreen('home');
+      if (window.location.hash === '#admin') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      return;
+    }
+    setCurrentUser(fresh);
+    setInspectingMeta(null);
+    refreshAdminData();
+    setAppScreen('admin');
+    if (window.location.hash !== '#admin') {
+      window.history.replaceState(null, '', '#admin');
+    }
+  }, [refreshAdminData, showToast]);
+
+  // Guard direct #admin navigation and react to auth changes
+  useEffect(() => {
+    const checkHash = () => {
+      if (window.location.hash === '#admin') {
+        const fresh = getCurrentUser();
+        if (isAdminUser(fresh)) {
+          setCurrentUser(fresh);
+          setInspectingMeta(null);
+          refreshAdminData();
+          setAppScreen('admin');
+        } else {
+          setAppScreen('home');
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          showToast('error', 'Admin Panel is restricted to administrator accounts.');
+        }
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, [refreshAdminData, showToast]);
+
+  // If user loses admin privileges while inside Admin screen, redirect home
+  useEffect(() => {
+    if (appScreen === 'admin' && !isAdminUser(currentUser)) {
+      setAppScreen('home');
+      if (window.location.hash === '#admin') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  }, [appScreen, currentUser]);
+
+  const handleStartTour = useCallback(() => {
+    setWorkspaceView('2d');
+    setTourStepIndex(0);
+    setTourOpen(true);
+  }, [setWorkspaceView]);
+
+  const handleCompleteTour = useCallback(() => {
+    markWorkspaceTourSeen('completed');
+    setTourOpen(false);
+    showToast('info', 'Tour complete — replay anytime from the Tour button below.');
+  }, [showToast]);
+
+  const handleSkipTour = useCallback(() => {
+    markWorkspaceTourSeen('skipped');
+    setTourOpen(false);
+  }, []);
+
+  // Auto-launch the interactive walkthrough the very first time a user enters the workspace
+  useEffect(() => {
+    if (appScreen !== 'workspace') {
+      setTourOpen(false);
+      return;
+    }
+    if (inspectingMeta || hasSeenWorkspaceTour()) return;
+    const timer = window.setTimeout(() => {
+      setWorkspaceView('2d');
+      setTourStepIndex(0);
+      setTourOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [appScreen, inspectingMeta, setWorkspaceView]);
 
   // Auto-dismiss transient toast notifications
   useEffect(() => {
@@ -270,10 +539,14 @@ export default function App() {
   }, []);
 
   // Debounced auto-save to localStorage + IndexedDB + linked local folder on disk
+  // Paused whenever an admin is inspecting another user's project in Read-Only mode.
   const hasMountedRef = useRef(false);
   useEffect(() => {
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
+      return;
+    }
+    if (inspectingMeta) {
       return;
     }
     setSaveStatus('saving');
@@ -281,7 +554,7 @@ export default function App() {
       const snapshot = buildCurrentSnapshot();
       const result = saveProjectToLocalStorage(snapshot);
       if (snapshot.entities.length > 0 || snapshot.baseMap) {
-        setRecentProjects(saveRecentProject(activeProjectId, snapshot));
+        setRecentProjects(saveRecentProject(activeProjectId, snapshot, currentOwnerPayload()));
       }
       try {
         await persistSnapshotToDatabase(activeProjectId, snapshot);
@@ -298,12 +571,22 @@ export default function App() {
   }, [
     activeProjectId,
     buildCurrentSnapshot,
+    currentOwnerPayload,
+    inspectingMeta,
     persistSnapshotToDatabase,
     setSaveStatus,
   ]);
 
   const handleImportImageFile = useCallback(
     (file: File, options?: { activateCalibrate?: boolean }) => {
+      const maxBytes = Math.max(1, platformSettings.maxUploadSizeMb) * 1024 * 1024;
+      if (file.size > maxBytes) {
+        showToast(
+          'error',
+          `"${file.name}" exceeds the ${platformSettings.maxUploadSizeMb} MB upload limit.`
+        );
+        return;
+      }
       if (isCadVectorFile(file)) {
         const ext = getCadFileExtension(file.name)?.toUpperCase() ?? 'CAD';
         showToast('info', `Importing ${ext} vector file "${file.name}"…`);
@@ -374,7 +657,7 @@ export default function App() {
       };
       reader.readAsDataURL(file);
     },
-    [importBaseMap, setActiveMode, setActiveTool, showToast]
+    [importBaseMap, platformSettings.maxUploadSizeMb, setActiveMode, setActiveTool, showToast]
   );
 
   const handleSaveProjectFile = useCallback(() => {
@@ -411,6 +694,7 @@ export default function App() {
 
   const handleOpenProjectFile = useCallback(
     (file: File) => {
+      if (!ensureCanEnterWorkspace()) return;
       const reader = new FileReader();
       reader.onload = () => {
         const parsed = parseProjectFile(String(reader.result ?? ''));
@@ -418,9 +702,18 @@ export default function App() {
           showToast('error', `Could not open project file: ${parsed.error}`);
           return;
         }
+        setInspectingMeta(null);
         loadProjectData(parsed.data);
         const nextId = useCadStore.getState().activeProjectId;
-        setRecentProjects(saveRecentProject(nextId, parsed.data));
+        setRecentProjects(saveRecentProject(nextId, parsed.data, currentOwnerPayload()));
+        setActivityEvents(
+          recordActivityEvent({
+            type: 'project_created',
+            actorName: currentUser?.fullName ?? 'Guest User',
+            actorEmail: currentUser?.email,
+            summary: `Imported project "${parsed.data.projectTitle}"`,
+          })
+        );
         setSaveStatus('saved', parsed.data.savedAt);
         setAppScreen('workspace');
         requestAnimationFrame(() => {
@@ -433,52 +726,110 @@ export default function App() {
       };
       reader.readAsText(file);
     },
-    [loadProjectData, setSaveStatus, showToast]
+    [currentOwnerPayload, currentUser, ensureCanEnterWorkspace, loadProjectData, setSaveStatus, showToast]
   );
 
   // Immediately flush auto-save and return to the Home / Projects dashboard
   const handleGoHome = useCallback(async () => {
-    const snapshot = buildCurrentSnapshot();
-    saveProjectToLocalStorage(snapshot);
-    if (snapshot.entities.length > 0 || snapshot.baseMap) {
-      setRecentProjects(saveRecentProject(activeProjectId, snapshot));
+    if (!inspectingMeta) {
+      const snapshot = buildCurrentSnapshot();
+      saveProjectToLocalStorage(snapshot);
+      if (snapshot.entities.length > 0 || snapshot.baseMap) {
+        setRecentProjects(saveRecentProject(activeProjectId, snapshot, currentOwnerPayload()));
+      } else {
+        setRecentProjects(listRecentProjects());
+      }
+      try {
+        await persistSnapshotToDatabase(activeProjectId, snapshot);
+      } catch {
+        // Ignore background folder write hiccups
+      }
+      setSaveStatus('saved', snapshot.savedAt);
     } else {
+      setInspectingMeta(null);
       setRecentProjects(listRecentProjects());
     }
-    try {
-      await persistSnapshotToDatabase(activeProjectId, snapshot);
-    } catch {
-      // Ignore background folder write hiccups
+    setActivityEvents(listActivityEvents());
+    if (window.location.hash === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-    setSaveStatus('saved', snapshot.savedAt);
     setAppScreen('home');
-  }, [activeProjectId, buildCurrentSnapshot, persistSnapshotToDatabase, setSaveStatus]);
+  }, [
+    activeProjectId,
+    buildCurrentSnapshot,
+    currentOwnerPayload,
+    inspectingMeta,
+    persistSnapshotToDatabase,
+    setSaveStatus,
+  ]);
 
   const handleHomeStartFromSiteMap = useCallback(
     (file: File) => {
+      if (!ensureCanEnterWorkspace()) return;
+      const maxBytes = Math.max(1, platformSettings.maxUploadSizeMb) * 1024 * 1024;
+      if (file.size > maxBytes) {
+        showToast(
+          'error',
+          `"${file.name}" exceeds the ${platformSettings.maxUploadSizeMb} MB upload limit.`
+        );
+        return;
+      }
+      setInspectingMeta(null);
       loadTemplate('blank-canvas');
       const stem = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
       if (stem) {
         setProjectTitle(stem);
       }
       setActiveMode('site-analysis');
+      setWorkspaceView('2d');
       setAppScreen('workspace');
+      setActivityEvents(
+        recordActivityEvent({
+          type: 'project_created',
+          actorName: currentUser?.fullName ?? 'Guest User',
+          actorEmail: currentUser?.email,
+          summary: `Started site map project "${stem || file.name}"`,
+        })
+      );
       // Defer import slightly so CanvasWorkspace mounts and fits cleanly
       requestAnimationFrame(() => {
         handleImportImageFile(file, { activateCalibrate: true });
       });
     },
-    [handleImportImageFile, loadTemplate, setActiveMode, setProjectTitle]
+    [
+      currentUser,
+      ensureCanEnterWorkspace,
+      handleImportImageFile,
+      loadTemplate,
+      platformSettings.maxUploadSizeMb,
+      setActiveMode,
+      setProjectTitle,
+      setWorkspaceView,
+      showToast,
+    ]
   );
 
   const handleHomeStartBlank = useCallback(() => {
+    if (!ensureCanEnterWorkspace()) return;
+    setInspectingMeta(null);
     loadTemplate('blank-canvas');
+    setWorkspaceView('2d');
+    setActivityEvents(
+      recordActivityEvent({
+        type: 'project_created',
+        actorName: currentUser?.fullName ?? 'Guest User',
+        actorEmail: currentUser?.email,
+        summary: 'Created blank architectural workspace',
+      })
+    );
     setAppScreen('workspace');
     requestAnimationFrame(() => canvasRef.current?.fitToScreen());
-  }, [loadTemplate]);
+  }, [currentUser, ensureCanEnterWorkspace, loadTemplate, setWorkspaceView]);
 
   const handleHomeOpenTemplate = useCallback(
     (templateId: ProjectTemplateId) => {
+      if (!ensureCanEnterWorkspace()) return;
+      setInspectingMeta(null);
       loadTemplate(templateId);
       const st = useCadStore.getState();
       const snapshot = serializeProjectFile({
@@ -492,16 +843,61 @@ export default function App() {
         entities: st.entities,
       });
       if (snapshot.entities.length > 0 || snapshot.baseMap) {
-        setRecentProjects(saveRecentProject(st.activeProjectId, snapshot));
+        setRecentProjects(saveRecentProject(st.activeProjectId, snapshot, currentOwnerPayload()));
       }
+      setActivityEvents(
+        recordActivityEvent({
+          type: 'project_created',
+          actorName: currentUser?.fullName ?? 'Guest User',
+          actorEmail: currentUser?.email,
+          summary: `Started from template "${st.projectTitle}"`,
+        })
+      );
+      setWorkspaceView('2d');
       setAppScreen('workspace');
       requestAnimationFrame(() => canvasRef.current?.fitToScreen());
     },
-    [loadTemplate]
+    [currentOwnerPayload, currentUser, ensureCanEnterWorkspace, loadTemplate, setWorkspaceView]
+  );
+
+  const handleHomeOpenCustomTemplate = useCallback(
+    (template: CustomStarterTemplate) => {
+      if (!ensureCanEnterWorkspace()) return;
+      setInspectingMeta(null);
+      const newId = generateProjectId(template.name);
+      const freshSnapshot = {
+        ...structuredClone(template.snapshot),
+        projectTitle: template.name,
+        savedAt: new Date().toISOString(),
+      };
+      loadProjectData(freshSnapshot, newId);
+      setRecentProjects(saveRecentProject(newId, freshSnapshot, currentOwnerPayload()));
+      setActivityEvents(
+        recordActivityEvent({
+          type: 'project_created',
+          actorName: currentUser?.fullName ?? 'Guest User',
+          actorEmail: currentUser?.email,
+          summary: `Started from featured template "${template.name}"`,
+        })
+      );
+      setWorkspaceView('2d');
+      setAppScreen('workspace');
+      requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+      showToast('info', `Opened template "${template.name}"`);
+    },
+    [
+      currentOwnerPayload,
+      currentUser,
+      ensureCanEnterWorkspace,
+      loadProjectData,
+      setWorkspaceView,
+      showToast,
+    ]
   );
 
   const handleHomeOpenRecentProject = useCallback(
     async (entry: RecentProjectEntry) => {
+      if (!ensureCanEnterWorkspace()) return;
       let snapshot = entry.snapshot ?? getRecentProjectSnapshot(entry.id);
       if (!snapshot) {
         const stored = await idbGetProject(entry.id);
@@ -511,13 +907,15 @@ export default function App() {
         showToast('error', `Could not load "${entry.projectTitle}".`);
         return;
       }
+      setInspectingMeta(null);
       loadProjectData(snapshot, entry.id);
       saveProjectToLocalStorage(snapshot);
+      setWorkspaceView('2d');
       setAppScreen('workspace');
       requestAnimationFrame(() => canvasRef.current?.fitToScreen());
       showToast('info', `Opened "${snapshot.projectTitle}"`);
     },
-    [loadProjectData, showToast]
+    [ensureCanEnterWorkspace, loadProjectData, setWorkspaceView, showToast]
   );
 
   const handleHomeRenameRecentProject = useCallback(
@@ -532,10 +930,20 @@ export default function App() {
 
   const handleHomeDuplicateRecentProject = useCallback(
     (id: string) => {
-      const { list } = duplicateRecentProject(id);
+      const { list, created } = duplicateRecentProject(id, currentOwnerPayload());
       setRecentProjects(list);
+      if (created) {
+        setActivityEvents(
+          recordActivityEvent({
+            type: 'project_created',
+            actorName: currentUser?.fullName ?? 'Guest User',
+            actorEmail: currentUser?.email,
+            summary: `Duplicated "${created.projectTitle}"`,
+          })
+        );
+      }
     },
-    []
+    [currentOwnerPayload, currentUser]
   );
 
   const handleHomeExportRecentProject = useCallback(
@@ -554,19 +962,139 @@ export default function App() {
         `${sanitizeSlug(entry.projectTitle)}.json`,
         'application/json;charset=utf-8'
       );
+      setActivityEvents(
+        recordActivityEvent({
+          type: 'export',
+          actorName: currentUser?.fullName ?? 'Guest User',
+          actorEmail: currentUser?.email,
+          exportFormat: 'JSON',
+          summary: `Exported "${entry.projectTitle}" as JSON`,
+        })
+      );
       showToast('info', `Exported ${sanitizeSlug(entry.projectTitle)}.json`);
     },
-    [showToast]
+    [currentUser, showToast]
   );
 
-  const handleHomeDeleteRecentProject = useCallback(async (id: string) => {
-    setRecentProjects(deleteRecentProject(id));
-    try {
-      await idbDeleteProject(id);
-    } catch {
-      // Ignore IndexedDB cleanup errors
-    }
-  }, []);
+  const handleHomeDeleteRecentProject = useCallback(
+    async (id: string) => {
+      const target = recentProjects.find((p) => p.id === id);
+      setRecentProjects(deleteRecentProject(id));
+      try {
+        await idbDeleteProject(id);
+      } catch {
+        // Ignore IndexedDB cleanup errors
+      }
+      if (target) {
+        setActivityEvents(
+          recordActivityEvent({
+            type: 'project_deleted',
+            actorName: currentUser?.fullName ?? 'Guest User',
+            actorEmail: currentUser?.email,
+            summary: `Deleted project "${target.projectTitle}"`,
+          })
+        );
+      }
+    },
+    [currentUser, recentProjects]
+  );
+
+  const handleAdminInspectProject = useCallback(
+    async (entry: RecentProjectEntry, view: '2d' | '3d') => {
+      let snapshot = entry.snapshot ?? getRecentProjectSnapshot(entry.id);
+      if (!snapshot) {
+        const stored = await idbGetProject(entry.id);
+        snapshot = stored?.snapshot ?? null;
+      }
+      if (!snapshot) {
+        showToast('error', `Could not load "${entry.projectTitle}" for inspection.`);
+        return;
+      }
+      setInspectingMeta({
+        projectTitle: entry.projectTitle,
+        ownerName: entry.ownerName ?? 'Unassigned',
+        ownerEmail: entry.ownerEmail ?? 'unassigned',
+      });
+      loadProjectData(snapshot, entry.id);
+      setWorkspaceView(view);
+      setAppScreen('workspace');
+      if (view === '2d') {
+        requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+      }
+      showToast('info', `Inspecting "${entry.projectTitle}" in ${view.toUpperCase()} view (read-only).`);
+    },
+    [loadProjectData, setWorkspaceView, showToast]
+  );
+
+  const handleAdminExportProjectPdf = useCallback(
+    async (entry: RecentProjectEntry) => {
+      let snapshot = entry.snapshot ?? getRecentProjectSnapshot(entry.id);
+      if (!snapshot) {
+        const stored = await idbGetProject(entry.id);
+        snapshot = stored?.snapshot ?? null;
+      }
+      if (!snapshot) {
+        showToast('error', `Could not export PDF for "${entry.projectTitle}".`);
+        return;
+      }
+      try {
+        exportMultiPagePdf({
+          paperSize: 'A3',
+          orientation: 'landscape',
+          layerFlags: { ...DEFAULT_SHEET_LAYER_FLAGS },
+          titleBlock: {
+            clientName: entry.ownerName ?? 'Studio Member',
+            designerName: currentUser?.fullName ?? 'Admin Inspector',
+            date: new Date().toISOString().slice(0, 10),
+            sheetNumber: 'A-101',
+            autoScale: true,
+            scaleDenominator: 200,
+          },
+          projectTitle: snapshot.projectTitle,
+          entities: snapshot.entities,
+          levels: snapshot.levels,
+          structuralGrid: snapshot.structuralGrid,
+          baseMap: snapshot.baseMap,
+          pixelsPerMeter: snapshot.pixelsPerMeter,
+        });
+        setActivityEvents(
+          recordActivityEvent({
+            type: 'export',
+            actorName: currentUser?.fullName ?? 'Admin',
+            actorEmail: currentUser?.email,
+            exportFormat: 'PDF',
+            summary: `Admin exported "${entry.projectTitle}" PDF packet`,
+          })
+        );
+        showToast('info', `Exported PDF packet for "${entry.projectTitle}".`);
+      } catch (err) {
+        showToast(
+          'error',
+          err instanceof Error ? err.message : 'PDF export failed.'
+        );
+      }
+    },
+    [currentUser, showToast]
+  );
+
+  const handleAdminDeleteUserProjects = useCallback(
+    async (userId: string, deleteProjects: boolean) => {
+      const targetIds = deleteProjects
+        ? recentProjects.filter((p) => p.ownerId === userId).map((p) => p.id)
+        : [];
+      const updated = applyUserDeletionToProjects(userId, deleteProjects);
+      setRecentProjects(updated);
+      for (const pid of targetIds) {
+        try {
+          await idbDeleteProject(pid);
+        } catch {
+          // Ignore IndexedDB cleanup errors
+        }
+      }
+      setActivityEvents(listActivityEvents());
+    },
+    [recentProjects]
+  );
 
   const handleChooseLocalFolder = useCallback(async () => {
     setDbNotice(null);
@@ -877,7 +1405,7 @@ export default function App() {
       const stamp = new Date().toISOString().slice(0, 10);
       triggerTextDownload(
         JSON.stringify(backup, null, 2),
-        `draftgrid-backup-${stamp}.json`,
+        `driftcad-backup-${stamp}.json`,
         'application/json;charset=utf-8'
       );
       setDbNotice({
@@ -919,14 +1447,56 @@ export default function App() {
 
   return (
     <>
-      {appScreen === 'home' ? (
+      {appScreen === 'admin' && isAdminUser(currentUser) && currentUser ? (
+        <AdminDashboard
+          currentUser={currentUser}
+          users={users}
+          projects={recentProjects}
+          events={activityEvents}
+          settings={platformSettings}
+          customTemplates={customTemplates}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onGoHome={() => {
+            if (window.location.hash === '#admin') {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+            refreshAdminData();
+            setAppScreen('home');
+          }}
+          onRefreshAll={refreshAdminData}
+          onNotify={showToast}
+          onInspectProject={handleAdminInspectProject}
+          onExportProjectJson={handleHomeExportRecentProject}
+          onExportProjectPdf={handleAdminExportProjectPdf}
+          onDeleteProject={(entry) => void handleHomeDeleteRecentProject(entry.id)}
+          onDeleteUserProjects={(userId, del) => void handleAdminDeleteUserProjects(userId, del)}
+          onSettingsChanged={(next) => {
+            setPlatformSettings(next);
+            setActivityEvents(listActivityEvents());
+          }}
+          onCustomTemplatesChanged={(list) => {
+            setCustomTemplates(list);
+            setPlatformSettings(getPlatformSettings());
+            setActivityEvents(listActivityEvents());
+          }}
+        />
+      ) : appScreen === 'home' ? (
         <HomePage
           recentProjects={recentProjects}
           activeProjectTitle={projectTitle}
           activeEntityCount={entities.length}
           theme={theme}
+          currentUser={currentUser}
+          platformSettings={platformSettings}
+          customTemplates={customTemplates}
           onToggleTheme={toggleTheme}
+          onOpenAuth={handleOpenAuth}
+          onLogout={handleLogout}
+          onOpenAdminPanel={handleOpenAdminPanel}
           onResumeWorkspace={() => {
+            if (!ensureCanEnterWorkspace()) return;
+            setInspectingMeta(null);
             setAppScreen('workspace');
             requestAnimationFrame(() => canvasRef.current?.fitToScreen());
           }}
@@ -939,7 +1509,11 @@ export default function App() {
           onExportRecentProject={handleHomeExportRecentProject}
           onDeleteRecentProject={handleHomeDeleteRecentProject}
           onOpenTemplate={handleHomeOpenTemplate}
-          onOpenAllTemplates={() => setNewProjectModalOpen(true)}
+          onOpenCustomTemplate={handleHomeOpenCustomTemplate}
+          onOpenAllTemplates={() => {
+            if (!ensureCanEnterWorkspace()) return;
+            setNewProjectModalOpen(true);
+          }}
           onOpenLocalFolderDb={() => setLocalDbModalOpen(true)}
           localFolderName={dbFolderName}
         />
@@ -954,6 +1528,61 @@ export default function App() {
           data-ppm={pixelsPerMeter.toFixed(2)}
           data-entities={entities.length}
         >
+          {inspectingMeta && (
+            <div className="shrink-0 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800/80 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-100 font-semibold uppercase tracking-wide text-[10px] shrink-0">
+                  <Eye className="w-3 h-3" />
+                  Inspector · Read-Only
+                </span>
+                <span className="font-semibold truncate">{inspectingMeta.projectTitle}</span>
+                <span className="hidden sm:inline text-amber-800/80 dark:text-amber-300/80 truncate">
+                  by {inspectingMeta.ownerName} ({inspectingMeta.ownerEmail}) — changes are not saved
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkspaceView('2d');
+                    requestAnimationFrame(() => canvasRef.current?.fitToScreen());
+                  }}
+                  className={`h-6 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                    workspaceView === '2d'
+                      ? 'bg-amber-900 text-white border-amber-900 dark:bg-amber-200 dark:text-amber-950 dark:border-amber-200'
+                      : 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  2D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceView('3d')}
+                  className={`h-6 px-2 rounded border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                    workspaceView === '3d'
+                      ? 'bg-amber-900 text-white border-amber-900 dark:bg-amber-200 dark:text-amber-950 dark:border-amber-200'
+                      : 'bg-white dark:bg-slate-900 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100'
+                  }`}
+                >
+                  <Box className="w-3 h-3" />
+                  3D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectingMeta(null);
+                    handleOpenAdminPanel();
+                  }}
+                  className="h-6 px-2.5 rounded bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  Back to Admin Panel
+                </button>
+              </div>
+            </div>
+          )}
+
           <TopToolbar
             onZoomIn={() => canvasRef.current?.zoomIn()}
             onZoomOut={() => canvasRef.current?.zoomOut()}
@@ -961,6 +1590,10 @@ export default function App() {
             onSaveProjectFile={handleSaveProjectFile}
             onOpenProjectFile={handleOpenProjectFile}
             onGoHome={handleGoHome}
+            currentUser={currentUser}
+            onOpenAuth={() => handleOpenAuth('login')}
+            onLogout={handleLogout}
+            onOpenAdminPanel={handleOpenAdminPanel}
             localFolderName={dbFolderName}
             localFolderConnected={dbBackend === 'filesystem' && dbPermission === 'granted'}
           />
@@ -1038,6 +1671,7 @@ export default function App() {
           <StatusBar
             polygonVertexCount={polygonVertexCount}
             connectorSourceLabel={connectorSourceLabel}
+            onStartTour={handleStartTour}
           />
         </div>
       )}
@@ -1090,6 +1724,20 @@ export default function App() {
       <ShortcutsModal />
       <PresentationModal
         onExportViewportPng={(opts) => canvasRef.current?.exportPng(opts)}
+      />
+      <AuthModal
+        open={authModalOpen}
+        allowGuestMode={platformSettings.allowGuestMode}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
+      <WorkspaceTour
+        open={tourOpen && appScreen === 'workspace'}
+        stepIndex={tourStepIndex}
+        onStepChange={setTourStepIndex}
+        onComplete={handleCompleteTour}
+        onSkip={handleSkipTour}
       />
     </>
   );

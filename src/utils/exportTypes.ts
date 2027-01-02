@@ -577,7 +577,7 @@ export function sanitizeSlug(title: string): string {
     title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '') || 'draftgrid-project'
+      .replace(/(^-|-$)/g, '') || 'driftcad-project'
   );
 }
 
