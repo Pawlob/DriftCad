@@ -1,8 +1,6 @@
-import { AlertCircle, ArrowRight, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, UserCheck, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  DEMO_ADMIN_EMAIL,
-  loginAsAdminDemo,
   loginUser,
   registerUser,
   type PublicUser,
@@ -72,7 +70,7 @@ export function AuthModal({
         type: 'login',
         actorName: res.data.fullName,
         actorEmail: res.data.email,
-        summary: `Signed in (${res.data.systemRole === 'admin' ? 'Admin' : res.data.role})`,
+        summary: `Signed in (${res.data.role})`,
         detail: res.data.studioOrUniversity,
       });
       onAuthenticated(res.data, false);
@@ -99,24 +97,6 @@ export function AuthModal({
       detail: res.data.studioOrUniversity,
     });
     onAuthenticated(res.data, true);
-    onClose();
-  };
-
-  const handleAdminDemo = () => {
-    setError(null);
-    const res = loginAsAdminDemo();
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    recordActivityEvent({
-      type: 'login',
-      actorName: res.data.fullName,
-      actorEmail: res.data.email,
-      summary: 'Switched to Admin Demo session',
-      detail: res.data.studioOrUniversity,
-    });
-    onAuthenticated(res.data, false);
     onClose();
   };
 
@@ -149,7 +129,7 @@ export function AuthModal({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {mode === 'login'
-                ? 'Access your projects, templates, or the Admin Panel.'
+                ? 'Access your projects and saved studio templates.'
                 : 'Track ownership across site studies, zoning, and exports.'}
             </p>
           </div>
@@ -301,18 +281,8 @@ export function AuthModal({
           </button>
         </form>
 
-        {/* Admin Demo Quick-Login & Guest Access */}
-        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-          <button
-            type="button"
-            data-testid="btn-switch-admin-demo"
-            onClick={handleAdminDemo}
-            className="w-full h-9 px-3 rounded-md border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Switch to Admin Demo ({DEMO_ADMIN_EMAIL})</span>
-          </button>
-
+        {/* Guest Access */}
+        <div className="px-6 py-4 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800">
           {allowGuestMode ? (
             <button
               type="button"
@@ -324,7 +294,7 @@ export function AuthModal({
             </button>
           ) : (
             <p className="text-[11px] text-center text-amber-700 dark:text-amber-400">
-              Guest access is currently disabled by the site administrator.
+              Guest access is currently disabled. Please sign in to continue.
             </p>
           )}
         </div>

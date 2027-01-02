@@ -13,7 +13,6 @@ import {
   Redo2,
   Ruler,
   Save,
-  ShieldCheck,
   Square,
   Sun,
   Undo2,
@@ -35,7 +34,6 @@ interface TopToolbarProps {
   currentUser?: PublicUser | null;
   onOpenAuth?: () => void;
   onLogout?: () => void;
-  onOpenAdminPanel?: () => void;
   localFolderName?: string | null;
   localFolderConnected?: boolean;
 }
@@ -50,13 +48,11 @@ export function TopToolbar({
   currentUser,
   onOpenAuth,
   onLogout,
-  onOpenAdminPanel,
   localFolderName,
   localFolderConnected,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const isAdmin = currentUser?.systemRole === 'admin';
 
   const projectTitle = useCadStore((s) => s.projectTitle);
   const setProjectTitle = useCadStore((s) => s.setProjectTitle);
@@ -377,20 +373,6 @@ export function TopToolbar({
           )}
         </button>
 
-        {/* Admin Panel Quick Link (Admins Only) */}
-        {isAdmin && onOpenAdminPanel && (
-          <button
-            type="button"
-            data-testid="toolbar-admin-panel-btn"
-            onClick={onOpenAdminPanel}
-            title="Open Admin Dashboard"
-            className="hidden sm:inline-flex h-8 px-2 rounded border border-indigo-200 dark:border-indigo-700/80 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 text-[11px] font-semibold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Admin</span>
-          </button>
-        )}
-
         {/* User Avatar Menu */}
         {currentUser ? (
           <div className="relative">
@@ -418,19 +400,6 @@ export function TopToolbar({
                       {currentUser.email}
                     </div>
                   </div>
-                  {isAdmin && onOpenAdminPanel && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        onOpenAdminPanel();
-                      }}
-                      className="w-full px-3 py-2 text-left text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 flex items-center gap-2 cursor-pointer"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Admin Panel</span>
-                    </button>
-                  )}
                   {onLogout && (
                     <button
                       type="button"
