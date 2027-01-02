@@ -1021,47 +1021,84 @@ export function HomePage({
         </section>
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/40">
-        <div className="max-w-[1280px] mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2.5">
-            <DriftcadLogo size={20} />
-            <span className="font-semibold text-slate-800 dark:text-slate-200">
-              Driftcad
+      {/* Deskland-inspired Editorial Footer */}
+      <footer className="pt-16 pb-0 overflow-hidden bg-white dark:bg-[#0f1113] border-t border-slate-200/80 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 text-[15px]">
+        <div className="max-w-[1280px] mx-auto px-6">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3.5 pb-7 border-b border-slate-900/12 dark:border-slate-800">
+            <a
+              href="#top"
+              className="inline-flex items-center gap-2.5 text-[18px] leading-none font-bold tracking-[-0.01em] text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+            >
+              <DriftcadLogo size={28} />
+              <span>Driftcad</span>
+            </a>
+
+            <span className="text-[15px] text-slate-500 dark:text-slate-400">
+              Architectural site analysis &amp; concept design.
             </span>
-            <span aria-hidden="true">·</span>
-            <span>All projects stay stored locally in your browser</span>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 sm:ms-auto text-[15px]">
+              <a
+                href="#projects"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                Projects
+              </a>
+              <a
+                href="#templates"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                Templates
+              </a>
+              <a
+                href="#workflow"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                Workflow
+              </a>
+              <a
+                href="#exports"
+                className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                Exports
+              </a>
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4" />
+                    <span>Light</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4" />
+                    <span>Dark</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-5">
-            <a href="#projects" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Projects
-            </a>
-            <a href="#templates" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Templates
-            </a>
-            <a href="#workflow" className="hover:text-slate-900 dark:hover:text-white transition-colors">
-              Workflow
-            </a>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-[18px] text-[13.5px] text-slate-400 dark:text-slate-500">
+            <p>© {new Date().getFullYear()} Driftcad. All projects stay stored locally in your browser.</p>
+            <a
+              href="https://drift-cad.vercel.app/"
+              className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors sm:ms-auto"
             >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>Light mode</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>Dark mode</span>
-                </>
-              )}
-            </button>
+              drift-cad.vercel.app
+            </a>
           </div>
         </div>
+
+        <span
+          aria-hidden="true"
+          className="block mt-2.5 -mb-[0.2em] font-extrabold text-[clamp(76px,21vw,330px)] leading-[0.9] tracking-[-0.06em] text-[#efedea] dark:text-white/[0.05] text-center select-none whitespace-nowrap"
+        >
+          Driftcad
+        </span>
       </footer>
     </div>
   );
